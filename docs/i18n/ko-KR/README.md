@@ -1,4 +1,4 @@
-<!-- Source: README.md; SHA256: 97ba37df4a883426d3984ed7d14547ad7367e973411a8abd930409ce259f545b -->
+<!-- Source: README.md; SHA256: d78ef64e1fe1f2e12eac088d7f0e1cb487e0a73bfbcd55b8d08f4fd429ead935 -->
 
 <!-- translations:start -->
 [English](../../../README.md) | [简体中文](../zh-CN/README.md) | [हिन्दी](../hi-IN/README.md) | [Español (España)](../es-ES/README.md) | [Español (Latinoamérica)](../es-419/README.md) | [العربية (السعودية)](../ar-SA/README.md) | [Afrikaans](../af-ZA/README.md) | [አማርኛ](../am-ET/README.md) | [العربية (مصر)](../ar-EG/README.md) | [العربية (المغرب)](../ar-MA/README.md) | [Български](../bg-BG/README.md) | [বাংলা](../bn-BD/README.md) | [Bosanski](../bs-BA/README.md) | [Deutsch](../de-DE/README.md) | [Ελληνικά](../el-GR/README.md) | [فارسی](../fa-IR/README.md) | [Filipino](../fil-PH/README.md) | [Français](../fr-FR/README.md) | [Français (Maroc)](../fr-MA/README.md) | [Français (Sénégal)](../fr-SN/README.md) | [Hausa](../ha-NG/README.md) | [עברית](../he-IL/README.md) | [Hrvatski](../hr-HR/README.md) | [Bahasa Indonesia](../id-ID/README.md) | [Igbo](../ig-NG/README.md) | [Italiano](../it-IT/README.md) | [日本語](../ja-JP/README.md) | [ქართული](../ka-GE/README.md) | [한국어](README.md) | [Latviešu](../lv-LV/README.md) | [Malagasy](../mg-MG/README.md) | [मराठी](../mr-IN/README.md) | [Bahasa Melayu](../ms-MY/README.md) | [Nederlands](../nl-NL/README.md) | [Polski](../pl-PL/README.md) | [Português (Brasil)](../pt-BR/README.md) | [Português (Portugal)](../pt-PT/README.md) | [Русский](../ru-RU/README.md) | [Kinyarwanda](../rw-RW/README.md) | [Soomaali](../so-SO/README.md) | [Српски](../sr-RS/README.md) | [Svenska](../sv-SE/README.md) | [Kiswahili](../sw-KE/README.md) | [தமிழ்](../ta-IN/README.md) | [తెలుగు](../te-IN/README.md) | [ไทย](../th-TH/README.md) | [Türkçe](../tr-TR/README.md) | [Українська](../uk-UA/README.md) | [اردو](../ur-PK/README.md) | [Tiếng Việt](../vi-VN/README.md) | [isiXhosa](../xh-ZA/README.md) | [Yorùbá](../yo-NG/README.md) | [繁體中文](../zh-TW/README.md) | [isiZulu](../zu-ZA/README.md)
@@ -6,7 +6,7 @@
 
 # plugin_gpu
 
-NVIDIA 및 AMD 도구에서 가져온 GPU별 사용률, 메모리, 온도, 전력, ECC 오류 및 스로틀링 원인을 Cacti로 수집하는 Cacti 1.2 플러그인입니다. 각 GPU(또는 MIG 인스턴스)는 해당 노드 장치의 데이터 쿼리 인덱스가 되므로, GPU 그래프는 Cacti의 권한 체계 아래에서 노드의 다른 그래프와 함께 표시되며 Thold와 Maint에서 알림을 보내고 알림을 억제할 수 있습니다.
+NVIDIA 및 AMD 도구에서 가져온 GPU별 사용률, 메모리, 온도, 전력, ECC 오류 및 스로틀링 원인을 Cacti로 수집하는 Cacti 1.2 플러그인입니다. 각 GPU(또는 MIG 인스턴스)는 해당 노드 장치의 데이터 쿼리 인덱스가 되므로, GPU 그래프는 Cacti의 권한 체계 아래에서 노드의 다른 그래프와 함께 표시되며 Thold와 Maint에서 알림을 보내고 알림을 억제할 수 있습니다. 현재 폴러 수집은 SNMP `extend`를 통한 NVIDIA `nvidia-smi`를 사용하며, 읽기 전용 NVIDIA DCGM Exporter 및 AMD `amd-smi` 라이브러리 구성 요소는 아직 폴러에 연결되지 않았습니다.
 
 > **상태: 1단계부터 3단계까지 코드 구현 완료, 아직 정식 릴리스되지 않음.** 1단계(SNMP extend를 통한 NVIDIA `nvidia-smi`, 식별자 추적, 그래프, 스로틀 및 ECC 신호, Thold 및 Maint 알림, 상태 페이지), 2단계(읽기 전용 NVIDIA DCGM Exporter HTTP(S) 파서/클라이언트 및 AMD `amd-smi` 파서), 3단계(MIG 인스턴스 식별자 추적, Schema v4 열, 폴러 범위 기반 원격 수집기 실행, `replicate_out` 및 `remote_agent` 훅), CasC 운영자 CLI(`cli/gpu.php`), 생태계 통합 훅(`abilities_register`, `doctor_register_checks`, `casc_register_providers`)이 구현되어 단위 테스트, 보안 테스트 및 일회용 Cacti 통합 테스트로 검증되었습니다. 지금까지의 실제 실행은 물리적 GPU 하드웨어가 아닌 합성 `snmpd`와 픽스처 페이로드를 사용했습니다. 릴리스 태그 지정 전에 아직 남은 과제는 실제 하드웨어 파일럿 테스트([docs/pilot-plan.md](../../pilot-plan.md), #54), 외부 보안 검토([docs/security-review.md](../../security-review.md)), 실제 도구에서 캡처한 픽스처(#14), 프로덕션 규모 하드웨어에서의 확장성 측정([docs/performance.md](../../performance.md))입니다. XID 오류 수집은 결정 사항 #8에 따라 미결 상태로 남아 있습니다.
 
@@ -36,19 +36,19 @@ GPU 노드는 일반적으로 CPU, 메모리, 인터페이스를 모니터링하
 |---|---|---|---|
 | 0, 조사 | 벤더 도구 출력, XID 및 스로틀 신호, GPU 식별자, 권한, 수집 경로 결정 | 완료 | [M1](https://github.com/somethingwithproof/plugin_gpu/milestone/1) |
 | 1, nvidia | `nvidia-smi` 수집, UUID 기준 인벤토리, 그래프, 스로틀 및 ECC 신호, Thold 및 Maint, 상태 페이지 | 구현됨(픽스처 테스트 완료) | [M2](https://github.com/somethingwithproof/plugin_gpu/milestone/2), [M3](https://github.com/somethingwithproof/plugin_gpu/milestone/3), [M4](https://github.com/somethingwithproof/plugin_gpu/milestone/4) |
-| 2, 백엔드 | 읽기 전용 DCGM Exporter HTTP(S) 파서/클라이언트(`lib/DcgmExporterParser.php`, `lib/DcgmExporterClient.php`), AMD `amd-smi` 파서(`lib/AmdSmiParser.php`) | 구현됨(단위 테스트 완료) | [M5](https://github.com/somethingwithproof/plugin_gpu/milestone/5) |
+| 2, 백엔드 | 읽기 전용 DCGM Exporter HTTP(S) 파서/클라이언트(`lib/DcgmExporterParser.php`, `lib/DcgmExporterClient.php`), AMD `amd-smi` 파서(`lib/AmdSmiParser.php`) | 라이브러리 구성 요소(단위 테스트 완료; 폴러 미연결) | [M5](https://github.com/somethingwithproof/plugin_gpu/milestone/5) |
 | 3, mig, 원격 및 생태계 | MIG 인스턴스 식별자 추적, 원격 데이터 수집기(`INFO`, `poller_gpu.php --poller=N`, `replicate_out`, `remote_agent`), CasC CLI(`cli/gpu.php`), MCP/Doctor/CasC 훅 | 구현됨(단위 및 CI 통합 테스트 완료) | [M6](https://github.com/somethingwithproof/plugin_gpu/milestone/6) |
 
 범위 제외 항목: GPU나 노드의 상태를 변경하는 모든 명령(클럭, 전력 제한, 재설정, MIG 레이아웃), 플러그인 자체 알림 엔진, 사용자 지정 데몬 또는 네트워크 프로토콜, 스케줄러 또는 작업 회계(job accounting). 조사 백로그는 계획 문서를 참조하세요.
 
 ## 마일스톤 4에 추가된 내용
 
-- **NVIDIA DCGM Exporter 읽기 전용 수집기** (`lib/DcgmExporterParser.php`, `lib/DcgmExporterClient.php`). Prometheus 텍스트 노출 메트릭(`DCGM_FI_DEV_GPU_UTIL`, `DCGM_FI_DEV_FB_USED`, `DCGM_FI_DEV_FB_FREE`, `DCGM_FI_DEV_POWER_USAGE`, `DCGM_FI_DEV_GPU_TEMP`, `DCGM_FI_DEV_ECC_DBE_VOL_TOTAL`, `DCGM_FI_DEV_CLOCK_THROTTLE_REASONS`, MIG 레이블 `GPU_I_ID` 및 `GPU_I_PROFILE`)을 파싱합니다. HTTP(S) 클라이언트는 명시적 엔드포인트 호스트/CIDR 허용 목록을 적용하고, 기본적으로 TLS 피어 인증서를 검증하며, 시간 초과와 응답 크기를 제한하고, 리디렉션을 비활성화하며, HTTP(S)가 아닌 스킴을 거부합니다.
-- **AMD `amd-smi` 읽기 전용 파서** (`lib/AmdSmiParser.php`). `amd-smi` JSON/SNMP-extend 출력(사용률, VRAM, 전력, 접합부/엣지 온도, ECC, 파티션 메타데이터, `Reading::$vendorExtensions`를 통한 별도 스로틀 누산기)을 `Vendor::Amd` 아래의 공통 메트릭 모델로 정규화합니다.
+- **NVIDIA DCGM Exporter 읽기 전용 파서 및 클라이언트(라이브러리 구성 요소, 폴러 미연결)** (`lib/DcgmExporterParser.php`, `lib/DcgmExporterClient.php`). Prometheus 텍스트 노출 메트릭(`DCGM_FI_DEV_GPU_UTIL`, `DCGM_FI_DEV_FB_USED`, `DCGM_FI_DEV_FB_FREE`, `DCGM_FI_DEV_POWER_USAGE`, `DCGM_FI_DEV_GPU_TEMP`, `DCGM_FI_DEV_ECC_DBE_VOL_TOTAL`, `DCGM_FI_DEV_CLOCK_THROTTLE_REASONS`, MIG 레이블 `GPU_I_ID` 및 `GPU_I_PROFILE`)을 파싱합니다. HTTP(S) 클라이언트는 명시적 엔드포인트 호스트/CIDR 허용 목록을 적용하고, 기본적으로 TLS 피어 인증서를 검증하며, 시간 초과와 응답 크기를 제한하고, 리디렉션을 비활성화하며, HTTP(S)가 아닌 스킴을 거부합니다. 폴러 디스패치는 아직 연결되지 않았습니다.
+- **AMD `amd-smi` 읽기 전용 파서(라이브러리 구성 요소, 폴러 미연결)** (`lib/AmdSmiParser.php`). `amd-smi` JSON/SNMP-extend 출력(사용률, VRAM, 전력, 접합부/엣지 온도, ECC, 파티션 메타데이터, `Reading::$vendorExtensions`를 통한 별도 스로틀 누산기)을 `Vendor::Amd` 아래의 공통 메트릭 모델로 정규화합니다. 폴러 디스패치는 아직 연결되지 않았습니다.
 - **MIG 인스턴스 추적 및 Schema v4** (`lib/GpuReport.php`, `lib/GpuSnapshot.php`, `lib/GpuRecord.php`, `lib/Schema.php`, `lib/ScriptServer.php`). 상위 GPU와 함께 MIG 인스턴스 UUID(`MIG-<uuid>` 및 `MIG-GPU-<parent>/<gi>/<ci>`), `mig_mode`, `mig_instance_id`, `mig_profile`, `parent_uuid`, `partition_info`를 추적하며, 업데이트 시 불변 식별자 키(`vendor`, `uuid`, `parent_uuid`)를 보호하고 데이터베이스 쿼리 전에 검증합니다.
 - **원격 데이터 수집기** (`INFO`, `poller_gpu.php`, `lib/Poller.php`, `lib/ReplicationRepository.php`, `setup.php`). `INFO`에 `remote_collect:1, remote_poller:1`을 선언하고, `php plugins/gpu/poller_gpu.php --poller=N`을 통한 폴러 범위 기반 실행을 지원하며, 기본 폴러가 아닌 경우 Cacti 개체 프로비저닝을 건너뛰고, `replicate_out`을 통해 폴러 범위 테이블을 복제하며, `remote_agent`를 통해 읽기 전용 `gpu_health` 및 `gpu_inventory` 작업에 응답합니다.
 - **운영자 및 CasC CLI** (`cli/gpu.php`, `lib/CascProvider.php`). 외부 Composer 종속성 없이 PHP 8.2 이상에서 실행됩니다(PHP 8.0에서 구문 분석 가능): `php plugins/gpu/cli/gpu.php export [--format=yaml|xml]`, `validate <file> [--format=yaml|xml]`, `plan <file> [--format=yaml|xml] [--output=text|json]`, `apply <file> --confirm=<PLAN_HASH> [--format=yaml|xml]`, `health [--format=text|json]`. 계획(plan)은 결정론적 SHA-256 확인 해시를 계산하며, 적용(apply)은 해시가 일치하지 않으면 실패로 중단되고, XML 파싱은 `DOCTYPE` 및 `ENTITY` 선언을 거부합니다.
-- **생태계 통합 훅** (`lib/EcosystemIntegration.php`, `setup.php`). `abilities_register`(`gpu-list-nodes`, `gpu-list-devices`, `gpu-get-health`; 읽기 전용이며 `GPU View` 영역 및 Cacti 장치 권한으로 제한됨), `doctor_register_checks`(`gpu_schema`, `gpu_poller_freshness`, `gpu_node_health`), `casc_register_providers`를 등록합니다.
+- **생태계 통합 훅** (`lib/EcosystemIntegration.php`, `setup.php`). `abilities_register`(`gpu-list-nodes`, `gpu-list-devices`, `gpu-get-health`; 읽기 전용이며 `GPU View` 영역 및 Cacti 장치 권한으로 제한됨), `doctor_register_checks`(`gpu.schema`, `gpu.collection_freshness`, `gpu.identity_anomalies`), `doctor_register_debug_info`, `api_register_resources`, `casc_register_providers`를 등록합니다.
 - **알림 값으로서의 스로틀 원인 및 ECC** ([docs/metrics.md](../../metrics.md)). 클럭 이벤트 마스크를 0/1 표시기로 디코딩하고, Thold 1.8.2 및 Maint 1.3이 음수 카운터나 재설정 스파이크 없이 알림을 보내고 억제할 수 있도록 구간별 새 수정 가능/수정 불가능 ECC 오류를 게이지로 계산합니다([docs/alerting.md](../../alerting.md)).
 - **GPU Health, 권한, 장애/복구 및 확장성.** GPU Health(GPU View)는 노드에 접속하지 않고 저장된 최신성, 마지막 수집 결과, Maint 상태, 백엔드, 버전 및 원시 스로틀 마스크를 표시합니다. 스크립트 기반 엔드투엔드 테스트로 권한, 에이전트/DB/RRD 장애 복구([docs/backup.md](../../backup.md)), CI 환경에서의 100개 GPU 규모 실행([docs/performance.md](../../performance.md), [docs/operations.md](../../operations.md), [CHANGELOG.md](../../../CHANGELOG.md))을 검증합니다.
 
@@ -69,7 +69,7 @@ GPU 노드는 일반적으로 CPU, 메모리, 인터페이스를 모니터링하
 - **보호된 설치.** PHP 8.2 미만에서는 필요한 버전을 명시한 메시지와 함께 설치 및 활성화가 거부되며, 나머지 Cacti 기능은 정상 작동합니다. `setup.php`와 페이지 스크립트는 PHP 8.0에서도 구문 분석이 가능합니다.
 - **수명 주기.** Cacti의 Plugins 페이지를 통해 설치, 업그레이드, 비활성화 및 제거할 수 있습니다. 업그레이드는 순차적으로 진행되며 중단 후에도 이어서 완료되고, 성공한 후에만 기록된 버전을 변경합니다. 제거 시 *Keep Plugin Tables on Uninstall* 옵션을 해제하지 않는 한 플러그인 테이블을 유지하며, Cacti 장치, 데이터 소스, 그래프 또는 RRD 파일은 절대 건드리지 않습니다.
 - **분리된 영역(Realm).** *GPU Admin*은 Cacti 장치를 GPU 노드로 등록하고, 노드 간 GPU 이동을 확인 또는 거부하며, 모든 레코드를 JSON으로 내보낼 수 있는 **GPU Nodes**를 엽니다. *GPU View*는 조회자가 볼 수 있는 장치의 GPU만 나열하는 **GPU Inventory**를 엽니다. 두 페이지 모두 Management 아래에 있으며, 모든 변경 요청은 csrf-magic으로 검증되는 POST 요청입니다.
-- **GPU 식별자 레코드.** 각 GPU는 벤더와 UUID를 키로 식별됩니다. 인덱스, PCI 버스 ID, 이름, 드라이버 및 보고 도구는 제자리에서 변경되는 속성입니다. 알려진 슬롯에 새 UUID가 나타나면 교체 가능성으로 플래그가 지정되고 자체 기록을 시작합니다. 다른 노드에서 관측된 GPU는 운영자가 확인한 경우에만 이동됩니다. 성공적인 수집에서 누락된 GPU는 구성 가능한 횟수 이후 부재로 표시되며 절대 삭제되지 않습니다. 현재는 NVIDIA 전체 GPU UUID만 허용되며, MIG 인스턴스는 결정 사항 #13을, AMD는 조사 #19를 기다리고 있습니다. 아직 이를 공급하는 수집기가 없으므로 이 규칙들은 픽스처 시퀀스로 테스트됩니다.
+- **GPU 식별자 레코드.** 각 GPU는 벤더와 UUID를 키로 식별됩니다. 인덱스, PCI 버스 ID, 이름, 드라이버 및 보고 도구는 제자리에서 변경되는 속성입니다. 알려진 슬롯에 새 UUID가 나타나면 교체 가능성으로 플래그가 지정되고 자체 기록을 시작합니다. 다른 노드에서 관측된 GPU는 운영자가 확인한 경우에만 이동됩니다. 성공적인 수집에서 누락된 GPU는 구성 가능한 횟수 이후 부재로 표시되며 절대 삭제되지 않습니다. 마일스톤 2 시점에는 NVIDIA 전체 GPU UUID만 허용되었고 이후 마일스톤에서 수집, MIG 추적, AMD 파싱이 추가되기 전까지 픽스처 시퀀스로 규칙을 검증했습니다.
 - **테스트 및 CI.** GPU나 데이터베이스 없이 실행되는 단위 테스트 및 소스 규칙 스위트, PHP 8.2~8.5 환경의 Cacti 1.2.31 및 최신 1.2.x 대상 수명 주기 및 페이지 권한 검사, PHP 8.1 거부 작업, 진입점에 대한 PHP 8.0 린트, 레벨 9 PHPStan 및 REUSE 검사를 포함합니다. 테스트 하네스는 #12가 결정될 때까지 임시로 유지됩니다.
 
 ### 평가용 설치
@@ -105,7 +105,8 @@ GPU 노드는 일반적으로 CPU, 메모리, 인터페이스를 모니터링하
 
 ```mermaid
 flowchart LR
-    NODE["GPU 노드: snmpd extend / DCGM Exporter / amd-smi"] -->|읽기 전용 SNMPv3 또는 허용 목록 HTTPS| C[폴러 범위 수집기]
+    NODE["GPU 노드: snmpd extend (nvidia-smi)"] -->|"읽기 전용 SNMPv3"| C[폴러 범위 수집기]
+    LIB["라이브러리 구성 요소(폴러 미연결): DCGM Exporter, amd-smi"]
     C --> CACHE[(벤더 + GPU/MIG UUID 기준 플러그인 캐시)]
     CACHE --> SS[스크립트 서버 데이터 쿼리 입력]
     CACHE --> ECO[CasC CLI, MCP abilities, Doctor 검사]

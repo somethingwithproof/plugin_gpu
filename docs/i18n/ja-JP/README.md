@@ -1,4 +1,4 @@
-<!-- Source: README.md; SHA256: 97ba37df4a883426d3984ed7d14547ad7367e973411a8abd930409ce259f545b -->
+<!-- Source: README.md; SHA256: d78ef64e1fe1f2e12eac088d7f0e1cb487e0a73bfbcd55b8d08f4fd429ead935 -->
 
 <!-- translations:start -->
 [English](../../../README.md) | [简体中文](../zh-CN/README.md) | [हिन्दी](../hi-IN/README.md) | [Español (España)](../es-ES/README.md) | [Español (Latinoamérica)](../es-419/README.md) | [العربية (السعودية)](../ar-SA/README.md) | [Afrikaans](../af-ZA/README.md) | [አማርኛ](../am-ET/README.md) | [العربية (مصر)](../ar-EG/README.md) | [العربية (المغرب)](../ar-MA/README.md) | [Български](../bg-BG/README.md) | [বাংলা](../bn-BD/README.md) | [Bosanski](../bs-BA/README.md) | [Deutsch](../de-DE/README.md) | [Ελληνικά](../el-GR/README.md) | [فارسی](../fa-IR/README.md) | [Filipino](../fil-PH/README.md) | [Français](../fr-FR/README.md) | [Français (Maroc)](../fr-MA/README.md) | [Français (Sénégal)](../fr-SN/README.md) | [Hausa](../ha-NG/README.md) | [עברית](../he-IL/README.md) | [Hrvatski](../hr-HR/README.md) | [Bahasa Indonesia](../id-ID/README.md) | [Igbo](../ig-NG/README.md) | [Italiano](../it-IT/README.md) | [日本語](README.md) | [ქართული](../ka-GE/README.md) | [한국어](../ko-KR/README.md) | [Latviešu](../lv-LV/README.md) | [Malagasy](../mg-MG/README.md) | [मराठी](../mr-IN/README.md) | [Bahasa Melayu](../ms-MY/README.md) | [Nederlands](../nl-NL/README.md) | [Polski](../pl-PL/README.md) | [Português (Brasil)](../pt-BR/README.md) | [Português (Portugal)](../pt-PT/README.md) | [Русский](../ru-RU/README.md) | [Kinyarwanda](../rw-RW/README.md) | [Soomaali](../so-SO/README.md) | [Српски](../sr-RS/README.md) | [Svenska](../sv-SE/README.md) | [Kiswahili](../sw-KE/README.md) | [தமிழ்](../ta-IN/README.md) | [తెలుగు](../te-IN/README.md) | [ไทย](../th-TH/README.md) | [Türkçe](../tr-TR/README.md) | [Українська](../uk-UA/README.md) | [اردو](../ur-PK/README.md) | [Tiếng Việt](../vi-VN/README.md) | [isiXhosa](../xh-ZA/README.md) | [Yorùbá](../yo-NG/README.md) | [繁體中文](../zh-TW/README.md) | [isiZulu](../zu-ZA/README.md)
@@ -6,7 +6,7 @@
 
 # plugin_gpu
 
-NVIDIA および AMD のツールから取得した GPU ごとの使用率、メモリ、温度、消費電力、ECC エラー、およびスロットリング理由を Cacti に取り込む Cacti 1.2 プラグインです。各 GPU（または MIG インスタンス）はノードのデバイス上のデータクエリのインデックスとなるため、GPU グラフは Cacti の権限管理下でノードの他のグラフと並んで配置され、Thold や Maint によるアラート通知および抑制を利用できます。
+NVIDIA および AMD のツールから取得した GPU ごとの使用率、メモリ、温度、消費電力、ECC エラー、およびスロットリング理由を Cacti に取り込む Cacti 1.2 プラグインです。各 GPU（または MIG インスタンス）はノードのデバイス上のデータクエリのインデックスとなるため、GPU グラフは Cacti の権限管理下でノードの他のグラフと並んで配置され、Thold や Maint によるアラート通知および抑制を利用できます。 現在のポーラー収集は SNMP `extend` 経由の NVIDIA `nvidia-smi` を使用しており、読み取り専用の NVIDIA DCGM Exporter および AMD `amd-smi` ライブラリコンポーネントはまだポーラーに接続されていません。
 
 > **ステータス: フェーズ 1〜3 をコード実装済み、未リリース。** フェーズ 1（SNMP extend 経由の NVIDIA `nvidia-smi`、識別追跡、グラフ、スロットルおよび ECC シグナル、Thold および Maint によるアラート、ヘルスページ）、フェーズ 2（読み取り専用の NVIDIA DCGM Exporter HTTP(S) パーサー/クライアントおよび AMD `amd-smi` パーサー）、フェーズ 3（MIG インスタンス識別追跡、Schema v4 カラム、ポーラースコープのリモートコレクター実行、`replicate_out` および `remote_agent` フック）、CasC オペレーター CLI（`cli/gpu.php`）、およびエコシステムフック（`abilities_register`、`doctor_register_checks`、`casc_register_providers`）が実装され、単体テスト、セキュリティテスト、および使い捨て Cacti 統合テストでカバーされています。これまでのライブ実行は物理 GPU ハードウェアではなく合成 `snmpd` とフィクスチャペイロードを使用しています。リリースをタグ付けする前に残っている項目は、実機でのパイロットテスト（[docs/pilot-plan.md](../../pilot-plan.md)、#54）、外部セキュリティレビュー（[docs/security-review.md](../../security-review.md)）、実ツールから取得したフィクスチャ（#14）、および本番規模のハードウェアでのスケーラビリティ測定（[docs/performance.md](../../performance.md)）です。XID エラーの収集は決定事項 #8 の下で未決のままです。
 
@@ -36,19 +36,19 @@ GPU ノードは通常、CPU、メモリ、およびインターフェースの�
 |---|---|---|---|
 | 0, 調査 | ベンダーツール出力、XID およびスロットルシグナル、GPU 識別情報、権限、収集方式の決定 | 完了 | [M1](https://github.com/somethingwithproof/plugin_gpu/milestone/1) |
 | 1, nvidia | `nvidia-smi` による収集、UUID ベースのインベントリ、グラフ、スロットルおよび ECC シグナル、Thold および Maint 連携、ヘルスページ | 実装済み（フィクスチャでテスト済み） | [M2](https://github.com/somethingwithproof/plugin_gpu/milestone/2), [M3](https://github.com/somethingwithproof/plugin_gpu/milestone/3), [M4](https://github.com/somethingwithproof/plugin_gpu/milestone/4) |
-| 2, バックエンド | 読み取り専用 DCGM Exporter HTTP(S) パーサー/クライアント（`lib/DcgmExporterParser.php`、`lib/DcgmExporterClient.php`）、AMD `amd-smi` パーサー（`lib/AmdSmiParser.php`） | 実装済み（単体テスト済み） | [M5](https://github.com/somethingwithproof/plugin_gpu/milestone/5) |
+| 2, バックエンド | 読み取り専用 DCGM Exporter HTTP(S) パーサー/クライアント（`lib/DcgmExporterParser.php`、`lib/DcgmExporterClient.php`）、AMD `amd-smi` パーサー（`lib/AmdSmiParser.php`） | ライブラリコンポーネント（単体テスト済み・ポーラー未接続） | [M5](https://github.com/somethingwithproof/plugin_gpu/milestone/5) |
 | 3, MIG、リモートおよびエコシステム | MIG インスタンス識別追跡、リモートデータコレクター（`INFO`、`poller_gpu.php --poller=N`、`replicate_out`、`remote_agent`）、CasC CLI（`cli/gpu.php`）、MCP/Doctor/CasC フック | 実装済み（単体および CI 統合テスト済み） | [M6](https://github.com/somethingwithproof/plugin_gpu/milestone/6) |
 
 スコープ外: GPU やノードの状態を変更するコマンド（クロック、電力制限、リセット、MIG レイアウトの変更）、プラグイン独自のアラートエンジン、カスタムデーモンや独自ネットワークプロトコル、およびスケジューラやジョブアカウンティング。調査バックログについては計画書を参照してください。
 
 ## マイルストーン 4 での追加機能
 
-- **NVIDIA DCGM Exporter 読み取り専用コレクター**（`lib/DcgmExporterParser.php`、`lib/DcgmExporterClient.php`）。Prometheus テキスト公開形式のメトリクス（`DCGM_FI_DEV_GPU_UTIL`、`DCGM_FI_DEV_FB_USED`、`DCGM_FI_DEV_FB_FREE`、`DCGM_FI_DEV_POWER_USAGE`、`DCGM_FI_DEV_GPU_TEMP`、`DCGM_FI_DEV_ECC_DBE_VOL_TOTAL`、`DCGM_FI_DEV_CLOCK_THROTTLE_REASONS`、および MIG ラベル `GPU_I_ID` と `GPU_I_PROFILE`）をパースします。HTTP(S) クライアントは明示的なエンドポイントホスト/CIDR 許可リストを適用し、デフォルトで TLS ピア証明書を検証し、タイムアウトとレスポンスサイズに上限を設け、リダイレクトを無効化し、HTTP(S) 以外のスキームを拒否します。
-- **AMD `amd-smi` 読み取り専用パーサー**（`lib/AmdSmiParser.php`）。`amd-smi` の JSON/SNMP-extend 出力（使用率、VRAM、消費電力、ジャンクション/エッジ温度、ECC、パーティションメタデータ、および `Reading::$vendorExtensions` 経由の個別スロットル累積値）を `Vendor::Amd` 配下の共通メトリクスモデルに正規化します。
+- **NVIDIA DCGM Exporter 読み取り専用パーサーおよびクライアント（ライブラリコンポーネント・ポーラー未接続）**（`lib/DcgmExporterParser.php`、`lib/DcgmExporterClient.php`）。Prometheus テキスト公開形式のメトリクス（`DCGM_FI_DEV_GPU_UTIL`、`DCGM_FI_DEV_FB_USED`、`DCGM_FI_DEV_FB_FREE`、`DCGM_FI_DEV_POWER_USAGE`、`DCGM_FI_DEV_GPU_TEMP`、`DCGM_FI_DEV_ECC_DBE_VOL_TOTAL`、`DCGM_FI_DEV_CLOCK_THROTTLE_REASONS`、および MIG ラベル `GPU_I_ID` と `GPU_I_PROFILE`）をパースします。HTTP(S) クライアントは明示的なエンドポイントホスト/CIDR 許可リストを適用し、デフォルトで TLS ピア証明書を検証し、タイムアウトとレスポンスサイズに上限を設け、リダイレクトを無効化し、HTTP(S) 以外のスキームを拒否します。 ポーラーからのディスパッチはまだ接続されていません。
+- **AMD `amd-smi` 読み取り専用パーサー（ライブラリコンポーネント・ポーラー未接続）**（`lib/AmdSmiParser.php`）。`amd-smi` の JSON/SNMP-extend 出力（使用率、VRAM、消費電力、ジャンクション/エッジ温度、ECC、パーティションメタデータ、および `Reading::$vendorExtensions` 経由の個別スロットル累積値）を `Vendor::Amd` 配下の共通メトリクスモデルに正規化します。 ポーラーからのディスパッチはまだ接続されていません。
 - **MIG インスタンス追跡および Schema v4**（`lib/GpuReport.php`、`lib/GpuSnapshot.php`、`lib/GpuRecord.php`、`lib/Schema.php`、`lib/ScriptServer.php`）。親 GPU と並べて MIG インスタンス UUID（`MIG-<uuid>` および `MIG-GPU-<parent>/<gi>/<ci>`）、`mig_mode`、`mig_instance_id`、`mig_profile`、`parent_uuid`、および `partition_info` を追跡し、更新時には不変の識別キー（`vendor`、`uuid`、`parent_uuid`）を保護してデータベースクエリ前に検証します。
 - **リモートデータコレクター**（`INFO`、`poller_gpu.php`、`lib/Poller.php`、`lib/ReplicationRepository.php`、`setup.php`）。`INFO` で `remote_collect:1, remote_poller:1` を宣言し、`php plugins/gpu/poller_gpu.php --poller=N` によるポーラースコープ実行をサポートし、非メインポーラーでは Cacti オブジェクトのプロビジョニングをスキップし、`replicate_out` を通じてポーラースコープのテーブルをレプリケートし、`remote_agent` を通じて読み取り専用の `gpu_health` および `gpu_inventory` アクションに応答します。
 - **オペレーターおよび CasC CLI**（`cli/gpu.php`、`lib/CascProvider.php`）。外部の Composer 依存関係なしで PHP 8.2+ 上で動作し（PHP 8.0 で構文解析可能）、`php plugins/gpu/cli/gpu.php export [--format=yaml|xml]`、`validate <file> [--format=yaml|xml]`、`plan <file> [--format=yaml|xml] [--output=text|json]`、`apply <file> --confirm=<PLAN_HASH> [--format=yaml|xml]`、および `health [--format=text|json]` を提供します。`plan` は決定論的な SHA-256 確認ハッシュを計算し、`apply` はハッシュ不一致時にフェイルクローズで終了し、XML パースは `DOCTYPE` および `ENTITY` 宣言を拒否します。
-- **エコシステム統合フック**（`lib/EcosystemIntegration.php`、`setup.php`）。`abilities_register`（`gpu-list-nodes`、`gpu-list-devices`、`gpu-get-health`。読み取り専用、`GPU View` レルムと Cacti デバイス権限で制限）、`doctor_register_checks`（`gpu_schema`、`gpu_poller_freshness`、`gpu_node_health`）、および `casc_register_providers` を登録します。
+- **エコシステム統合フック**（`lib/EcosystemIntegration.php`、`setup.php`）。`abilities_register`（`gpu-list-nodes`、`gpu-list-devices`、`gpu-get-health`。読み取り専用、`GPU View` レルムと Cacti デバイス権限で制限）、`doctor_register_checks`（`gpu.schema`、`gpu.collection_freshness`、`gpu.identity_anomalies`）、および `doctor_register_debug_info`, `api_register_resources`, `casc_register_providers` を登録します。
 - **アラート値としてのスロットル理由および ECC**（[docs/metrics.md](../../metrics.md)）。クロックイベントマスクを 0/1 のインジケーターにデコードし、間隔ごとの新規訂正済み/未訂正 ECC エラーをゲージ値として算出することで、Thold 1.8.2 および Maint 1.3 が負のカウンター値やリセット時のスパイクなしにアラート通知と抑制を行えるようにします（[docs/alerting.md](../../alerting.md)）。
 - **GPU Health、権限管理、障害/リストア、およびスケーラビリティ。** GPU Health（GPU View）はノードへ問い合わせることなく、保存済みの鮮度、前回の収集結果、Maint 状態、バックエンド、バージョン、および生のスロットルマスクを表示します。スクリプト化されたエンドツーエンドテストにより、権限管理、エージェント/DB/RRD の障害復旧（[docs/backup.md](../../backup.md)）、および CI 上での 100 GPU スケール実行が検証されています（[docs/performance.md](../../performance.md)、[docs/operations.md](../../operations.md)、[CHANGELOG.md](../../../CHANGELOG.md)）。
 
@@ -69,7 +69,7 @@ GPU ノードは通常、CPU、メモリ、およびインターフェースの�
 - **ガード付きのインストール。** PHP 8.2 未満の環境では、必要なバージョンを明示したメッセージとともにインストールおよび有効化が拒否され、Cacti の他の機能は引き続き動作します。`setup.php` および各ページスクリプトは PHP 8.0 でも構文解析可能です。
 - **ライフサイクル。** Cacti の Plugins ページからインストール、アップグレード、無効化、およびアンインストールを行えます。アップグレードは順序通りに実行され、中断後も途中から完了でき、成功後にのみ記録バージョンを更新します。アンインストール時は、*Keep Plugin Tables on Uninstall* のチェックを外さない限りプラグインのテーブルが保持され、Cacti のデバイス、データソース、グラフ、または RRD ファイルには一切手を加えません。
 - **分離されたレルム。** *GPU Admin* では **GPU Nodes** ページを開くことができ、Cacti デバイスを GPU ノードとして登録したり、ノード間での GPU 移動を承認または却下したり、全レコードを JSON としてエクスポートしたりできます。*GPU View* では **GPU Inventory** ページを開くことができ、閲覧者が権限を持つデバイス上の GPU のみが一覧表示されます。どちらのページも Management メニュー配下にあり、すべての変更操作は csrf-magic で検証される POST リクエストとして実行されます。
-- **GPU 識別レコード。** 各 GPU はベンダーと UUID をキーとして管理されます。インデックス、PCI バス ID、製品名、ドライバー、およびレポートツールは同一レコード上で更新される属性です。既知のスロットで新しい UUID が検出されると交換候補としてフラグが立てられ、独自の履歴を開始します。別のノードで検出された GPU は、運用者が承認した場合にのみ移動されます。正常な収集で連続して検出されない GPU は、設定可能な回数を超えると不在（absent）とマークされますが、削除されることはありません。現時点では NVIDIA の GPU 全体に対する UUID のみが受け入れられ、MIG インスタンスは決定事項 #13、AMD は調査 #19 の完了待ちです。現段階ではデータを供給するコレクターが未接続のため、これらのルールはフィクスチャシーケンスによって検証されています。
+- **GPU 識別レコード。** 各 GPU はベンダーと UUID をキーとして管理されます。インデックス、PCI バス ID、製品名、ドライバー、およびレポートツールは同一レコード上で更新される属性です。既知のスロットで新しい UUID が検出されると交換候補としてフラグが立てられ、独自の履歴を開始します。別のノードで検出された GPU は、運用者が承認した場合にのみ移動されます。正常な収集で連続して検出されない GPU は、設定可能な回数を超えると不在（absent）とマークされますが、削除されることはありません。マイルストーン 2 の時点では NVIDIA の GPU 全体に対する UUID のみが受け入れられ、後のマイルストーンで収集、MIG 追跡、AMD パースが追加される前はフィクスチャ列でルールを検証していました。
 - **テストおよび CI。** GPU やデータベースを必要としない単体テストおよびソースルールテストスイート、PHP 8.2〜8.5 上の Cacti 1.2.31 および最新 1.2.x に対するライフサイクルおよびページ権限チェック、PHP 8.1 での拒否ジョブ、エントリーポイントに対する PHP 8.0 構文チェック（lint）、PHPStan レベル 9、および REUSE チェックを実行しています。テストハーネスは #12 の決定まで暫定的なものです。
 
 ### 評価用インストール手順
@@ -105,7 +105,8 @@ GPU ノードは通常、CPU、メモリ、およびインターフェースの�
 
 ```mermaid
 flowchart LR
-    NODE["GPU ノード: snmpd extend / DCGM Exporter / amd-smi"] -->|読み取り専用 SNMPv3 または許可リスト済み HTTPS| C[ポーラースコープのコレクター]
+    NODE["GPU ノード: snmpd extend (nvidia-smi)"] -->|"読み取り専用 SNMPv3"| C[ポーラースコープのコレクター]
+    LIB["ライブラリコンポーネント（ポーラー未接続）: DCGM Exporter, amd-smi"]
     C --> CACHE[("ベンダー + GPU/MIG UUID をキーとするプラグインキャッシュ")]
     CACHE --> SS[スクリプトサーバー データクエリ入力]
     CACHE --> ECO["CasC CLI、MCP アビリティ、Doctor チェック"]
