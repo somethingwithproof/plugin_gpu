@@ -291,3 +291,32 @@ if (!function_exists('api_device_dq_add')) {
 		return $GLOBALS['__gpu_rrd_paths'][(int) $local_data_id] ?? '';
 	}
 }
+
+$GLOBALS['__gpu_user_realms']      = [];
+$GLOBALS['__gpu_replicated']       = [];
+$GLOBALS['__gpu_remote_tables']    = [];
+
+if (!function_exists('is_realm_allowed')) {
+	function is_realm_allowed($realm, $check_user = false) {
+		$userKey = $check_user === false ? 0 : (int) $check_user;
+
+		return in_array((int) $realm, $GLOBALS['__gpu_user_realms'][$userKey] ?? [], true);
+	}
+}
+
+if (!function_exists('db_table_exists')) {
+	function db_table_exists($table, $log = true, $db_conn = false) {
+		return in_array((string) $table, $GLOBALS['__gpu_remote_tables'], true);
+	}
+}
+
+if (!function_exists('replicate_out_table')) {
+	function replicate_out_table($conn, &$data, $table, $remote_poller_id, $truncate = true, $exclude = false, $level = 1) {
+		$GLOBALS['__gpu_replicated'][] = [
+			'table'     => (string) $table,
+			'rows'      => $data,
+			'poller_id' => (int) $remote_poller_id,
+			'truncate'  => (bool) $truncate,
+		];
+	}
+}

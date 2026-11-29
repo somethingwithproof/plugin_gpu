@@ -23,16 +23,27 @@ namespace Somethingwithproof\Gpu;
  * One collector run, started from Cacti's poller_bottom hook by
  * poller_gpu.php. Nodes are collected one at a time, least recently
  * finished first, so a run that hits its time budget leaves the nodes it
- * did not reach first in line for the next one. After a node is collected,
- * its device is provisioned: data query attached, reindex run, graphs
- * created.
+ * did not reach first in line for the next one.
  *
- * Only nodes whose device the main poller polls are collected. Remote data
- * collectors are phase 3; their nodes are counted and left alone.
+ * Collection is strictly scoped to nodes whose Cacti device belongs to the
+ * running poller_id (REQ-REM-001). Cacti object provisioning (data query
+ * attachment, reindex consumption, and graph creation) runs on the main
+ * poller for both local and remote-assigned nodes, because shared Cacti
+ * objects live on the main server (REQ-REM-003).
  */
 final class Poller {
 	public const MAIN_POLLER = 1;
 
+		/**
+	 * Construct a Poller instance.
+	 *
+	 * @param NodeRepository $nodes
+	 * @param CollectionRepository $collections
+	 * @param Collector $collector
+	 * @param Provisioner $provisioner
+	 * @param ReindexRepository $reindex
+	 * @param Clock $clock
+	 */
 	public function __construct(
 		private readonly NodeRepository $nodes,
 		private readonly CollectionRepository $collections,
@@ -48,9 +59,17 @@ final class Poller {
 	 * holding the node); left counts the nodes a run stopped by its budget
 	 * never reached, so stopped_early is true exactly when left is above 0.
 	 *
+	 * Each poller handles only nodes whose Cacti device has a matching
+	 * poller_id (REQ-REM-001). Provisioning runs on the main poller only;
+	 * remote collectors write to their local cache (REQ-REM-003).
+	 *
 	 * @return array{nodes: int, ok: int, failed: int, skipped: int, remote: int, reindexed: int, deferred: int, graphs: int, left: int, stopped_early: bool}
+	 * @param Settings $settings
+	 * @param int $budget
+	 * @param int $pollerId
 	 */
-	public function run(Settings $settings, int $budget): array {
+	public function run(Settings $settings, int $budget, int $pollerId = self::MAIN_POLLER): array {
+		$pollerId = max(1, $pollerId);
 		$stats    = ['nodes' => 0, 'ok' => 0, 'failed' => 0, 'skipped' => 0, 'remote' => 0, 'reindexed' => 0, 'deferred' => 0, 'graphs' => 0, 'left' => 0, 'stopped_early' => false];
 		$started  = $this->clock->now();
 		$statuses = $this->collections->all();
@@ -76,8 +95,14 @@ final class Poller {
 				continue;
 			}
 
-			if ($device->pollerId !== self::MAIN_POLLER) {
+			if ($device->pollerId !== $pollerId) {
 				$stats['remote']++;
+
+				// Main poller owns shared Cacti object provisioning for remote-assigned
+				// nodes even though collection runs on the remote collector.
+				if ($pollerId === self::MAIN_POLLER) {
+					$this->provisionNode($node, $device, $stats);
+				}
 
 				continue;
 			}
@@ -94,15 +119,31 @@ final class Poller {
 
 			$stats[$state->succeeded() ? 'ok' : 'failed']++;
 
-			// Read after the collection, which may have asked for one.
-			$request = $this->reindex->pending()[$node->id] ?? null;
-			$done    = $this->provisioner->provision($node, $device, $request);
-
-			$stats['reindexed'] += $done['reindexed'] ? 1 : 0;
-			$stats['deferred']  += $done['deferred'] ? 1 : 0;
-			$stats['graphs']    += $done['graphs'];
+			if ($pollerId === self::MAIN_POLLER) {
+				$this->provisionNode($node, $device, $stats);
+			}
 		}
 
 		return $stats;
+	}
+
+	/**
+	 * Run provisioning for one node on the main poller and accumulate counts.
+	 *
+	 * @param Node                                                                                                                          $node   GPU node to provision
+	 * @param NodeDevice                                                                                                                    $device Cacti host record for the node
+	 * @param array{nodes: int, ok: int, failed: int, skipped: int, remote: int, reindexed: int, deferred: int, graphs: int, left: int, stopped_early: bool} $stats  run counters updated in place
+	 *
+	 * @return void
+	 */
+	private function provisionNode(Node $node, NodeDevice $device, array &$stats): void {
+		// Read after collection, which may have asked for one, using a single
+		// primary-key lookup rather than scanning all pending rows.
+		$request = $this->reindex->find($node->id);
+		$done    = $this->provisioner->provision($node, $device, $request);
+
+		$stats['reindexed'] += $done['reindexed'] ? 1 : 0;
+		$stats['deferred']  += $done['deferred'] ? 1 : 0;
+		$stats['graphs']    += $done['graphs'];
 	}
 }
