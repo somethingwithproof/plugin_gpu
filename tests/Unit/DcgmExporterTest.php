@@ -195,3 +195,71 @@ it('enforces endpoint allowlist, HTTPS/TLS verification, no redirects, timeout, 
 		expect($e->state)->toBe(ExecutionState::Truncated);
 	}
 });
+
+it('supports IPv4 and IPv6 CIDR entries in DcgmExporterClient allowlist and rejects incomplete bodies', function () {
+	$client = new DcgmExporterClient(
+		allowlist: ['10.10.0.0/24', 'fd00:1234::/64', 'gpu-02.internal:9400', 'invalid/cidr'],
+		transport: static fn (): array => ['status' => 200, 'body' => "# ok\n", 'truncated' => false, 'content_length' => 5],
+	);
+
+	expect($client->fetch('https://10.10.0.5:9400/metrics'))->toBe("# ok\n")
+		->and($client->fetch('https://[fd00:1234::42]:9400/metrics'))->toBe("# ok\n")
+		->and($client->fetch('https://gpu-02.internal:9400/metrics'))->toBe("# ok\n")
+		->and(fn () => $client->fetch('https://10.10.1.5:9400/metrics'))->toThrow(CollectionError::class, 'allowlist')
+		->and(fn () => $client->fetch('https://[fd00:9999::42]:9400/metrics'))->toThrow(CollectionError::class, 'allowlist')
+		->and(fn () => $client->fetch('https://not-an-ip.example:9400/metrics'))->toThrow(CollectionError::class, 'allowlist');
+
+	$shortBodyClient = new DcgmExporterClient(
+		allowlist: ['10.10.0.0/24'],
+		transport: static fn (): array => ['status' => 200, 'body' => "DCGM_FI_DEV_GPU_TEMP 50\n", 'truncated' => false, 'content_length' => 512],
+	);
+
+	try {
+		$shortBodyClient->fetch('https://10.10.0.5:9400/metrics');
+		expect(false)->toBeTrue('Expected incomplete body error');
+	} catch (CollectionError $e) {
+		expect($e->state)->toBe(ExecutionState::Truncated)
+			->and($e->getMessage())->toContain('ended early');
+	}
+
+	// Non-byte-aligned CIDR masks and boundary prefixes.
+	$maskClient = new DcgmExporterClient(
+		allowlist: ['10.10.0.0/20', '192.168.1.9/32', '10.0.0.0/33', 'fd00::/129'],
+		transport: static fn (): array => ['status' => 200, 'body' => "# ok\n", 'truncated' => false],
+	);
+	expect($maskClient->fetch('https://10.10.15.254:9400/metrics'))->toBe("# ok\n")
+		->and($maskClient->fetch('https://192.168.1.9:9400/metrics'))->toBe("# ok\n")
+		->and(fn () => $maskClient->fetch('https://10.10.16.1:9400/metrics'))->toThrow(CollectionError::class, 'allowlist')
+		->and(fn () => $maskClient->fetch('https://192.168.1.10:9400/metrics'))->toThrow(CollectionError::class, 'allowlist');
+
+	// HTTP Content-Length parsing: valid, chunked, malformed, and conflicting headers.
+	expect(DcgmExporterClient::parseDeclaredContentLength(['HTTP/1.1 200 OK', 'Content-Type: text/plain', 'Content-Length: 42']))->toBe(42)
+		->and(DcgmExporterClient::parseDeclaredContentLength(['HTTP/1.1 200 OK', 'Transfer-Encoding: chunked', 'Content-Length: 42']))->toBeNull()
+		->and(DcgmExporterClient::parseDeclaredContentLength(['HTTP/1.1 200 OK', 'Content-Type: text/plain']))->toBeNull()
+		->and(fn () => DcgmExporterClient::parseDeclaredContentLength(['HTTP/1.1 200 OK', 'Content-Length: abc']))->toThrow(CollectionError::class, 'invalid Content-Length')
+		->and(fn () => DcgmExporterClient::parseDeclaredContentLength(['HTTP/1.1 200 OK', 'Content-Length: 10', 'Content-Length: 20']))->toThrow(CollectionError::class, 'conflicting Content-Length');
+});
+
+it('handles closing braces inside quoted labels, rejects trailing backslash escapes, and requires pci_bus_id', function () {
+	$labels = 'gpu="0",UUID="' . DCGM_UUID_0 . '",modelName="NVIDIA {H100} \"SXM\"",pci_bus_id="0000:18:00.0"';
+	$body   = implode("\n", [
+		'other_info{note="a}b",escaped="x\"y}z"} 1',
+		'DCGM_FI_DEV_GPU_TEMP{' . $labels . '} 63 1800000000000',
+	]);
+
+	$collection = (new DcgmExporterParser())->parse($body);
+	expect($collection->readings)->toHaveCount(1)
+		->and($collection->readings[0]->report->name)->toBe('NVIDIA {H100} "SXM"')
+		->and($collection->readings[0]->values['temp_gpu'])->toBe(63.0);
+
+	// Dangling backslash at end of label block must throw immediately instead of looping.
+	expect(fn () => (new DcgmExporterParser())->parse('unmapped{note="abc\\} 1'))
+		->toThrow(CollectionError::class)
+		->and(fn () => (new DcgmExporterParser())->parse('unmapped{note="abc\\'))
+		->toThrow(CollectionError::class);
+
+	// Supported DCGM metrics without pci_bus_id are rejected.
+	$missingBus = 'DCGM_FI_DEV_FB_USED{gpu="0",UUID="' . DCGM_UUID_0 . '",device="nvidia0"} 1024';
+	expect(fn () => (new DcgmExporterParser())->parse($missingBus))
+		->toThrow(CollectionError::class, 'pci_bus_id');
+});

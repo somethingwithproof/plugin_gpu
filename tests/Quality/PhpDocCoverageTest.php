@@ -47,16 +47,97 @@ function gpu_phpdoc_production_files(): array {
 }
 
 /**
- * Inspect one production PHP file using token_get_all() and return all PHPDoc
+ * Advance past a T_FN arrow-function expression body so throws inside the
+ * closure are not attributed to the enclosing function.
+ *
+ * @param list<array{0: int, 1: string, 2: int}|string> $tokens  token stream from token_get_all()
+ * @param int                                           $fnIndex index of the T_FN token
+ * @param int                                           $count   total token count
+ *
+ * @return int index of the last token belonging to the arrow function
+ */
+function gpu_phpdoc_skip_arrow_function(array $tokens, int $fnIndex, int $count): int {
+	$k = $fnIndex + 1;
+
+	while ($k < $count && $tokens[$k] !== '(') {
+		$k++;
+	}
+
+	$parenDepth = 0;
+
+	while ($k < $count) {
+		if ($tokens[$k] === '(') {
+			$parenDepth++;
+		} elseif ($tokens[$k] === ')') {
+			$parenDepth--;
+
+			if ($parenDepth === 0) {
+				$k++;
+
+				break;
+			}
+		}
+
+		$k++;
+	}
+
+	while ($k < $count && (!is_array($tokens[$k]) || $tokens[$k][0] !== T_DOUBLE_ARROW)) {
+		$k++;
+	}
+
+	if ($k >= $count) {
+		return $count - 1;
+	}
+
+	$k++;
+	$exprDepth = 0;
+
+	while ($k < $count) {
+		$tok = $tokens[$k];
+
+		if (
+			$tok === '('
+			|| $tok === '['
+			|| $tok === '{'
+			|| (is_array($tok) && in_array($tok[0], [T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES], true))
+		) {
+			$exprDepth++;
+			$k++;
+
+			continue;
+		}
+
+		if ($tok === ')' || $tok === ']' || $tok === '}') {
+			if ($exprDepth === 0) {
+				return $k - 1;
+			}
+
+			$exprDepth--;
+			$k++;
+
+			continue;
+		}
+
+		if ($exprDepth === 0 && ($tok === ';' || $tok === ',' || (is_array($tok) && $tok[0] === T_CLOSE_TAG))) {
+			return $k - 1;
+		}
+
+		$k++;
+	}
+
+	return $count - 1;
+}
+
+/**
+ * Inspect PHP source code using token_get_all() and return all PHPDoc
  * violations.
  *
- * @param string $path     absolute file path
+ * @param string $source   raw PHP source code
  * @param string $relative repository-relative path for diagnostics
  *
  * @return list<string>
  */
-function gpu_phpdoc_audit_file(string $path, string $relative): array {
-	$source = (string) file_get_contents($path);
+function gpu_phpdoc_audit_source(string $source, string $relative): array {
 	$tokens = token_get_all($source);
 	$count  = count($tokens);
 	$issues = [];
@@ -244,6 +325,8 @@ function gpu_phpdoc_audit_file(string $path, string $relative): array {
 				if (is_array($tok) && in_array($tok[0], [T_FUNCTION, T_FN], true)) {
 					if ($tok[0] === T_FUNCTION) {
 						$nestedDepth = $braceDepth + 1;
+					} else {
+						$j = gpu_phpdoc_skip_arrow_function($tokens, $j, $count);
 					}
 
 					continue;
@@ -284,6 +367,19 @@ function gpu_phpdoc_audit_file(string $path, string $relative): array {
 	return $issues;
 }
 
+/**
+ * Inspect one production PHP file using token_get_all() and return all PHPDoc
+ * violations.
+ *
+ * @param string $path     absolute file path
+ * @param string $relative repository-relative path for diagnostics
+ *
+ * @return list<string>
+ */
+function gpu_phpdoc_audit_file(string $path, string $relative): array {
+	return gpu_phpdoc_audit_source((string) file_get_contents($path), $relative);
+}
+
 it('enforces 100% AST-verified PHPDoc coverage across all production PHP files', function () {
 	$root   = dirname(__DIR__, 2);
 	$files  = gpu_phpdoc_production_files();
@@ -297,4 +393,35 @@ it('enforces 100% AST-verified PHPDoc coverage across all production PHP files',
 	}
 
 	expect($issues)->toBe([], implode("\n", $issues));
+});
+
+it('excludes arrow-function bodies from direct-throw detection while catching direct throws', function () {
+	$arrowOnly = <<<'PHP'
+<?php
+/**
+ * Builds a handler closure without throwing directly.
+ *
+ * @return \Closure
+ */
+function make_handler(): \Closure {
+	return fn (): never => throw new \RuntimeException('deferred');
+}
+PHP;
+
+	$directAfterArrow = <<<'PHP'
+<?php
+/**
+ * Builds a handler and then throws directly.
+ *
+ * @return void
+ */
+function make_and_throw(): void {
+	$handler = fn (): never => throw new \RuntimeException('deferred');
+	unset($handler);
+	throw new \RuntimeException('direct');
+}
+PHP;
+
+	expect(gpu_phpdoc_audit_source($arrowOnly, 'virtual.php'))->toBe([])
+		->and(gpu_phpdoc_audit_source($directAfterArrow, 'virtual.php'))->toHaveCount(1);
 });

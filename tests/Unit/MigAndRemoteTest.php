@@ -159,4 +159,92 @@ it('replicates poller-scoped plugin configuration tables via ReplicationReposito
 		->and($tables['plugin_gpu_node'])->toHaveCount(1)
 		->and($tables['plugin_gpu_gpu'])->toHaveCount(1)
 		->and((new ReplicationRepository(false))->tablesForPoller(0))->toBe([]);
+
+	// A failed database read must return null instead of empty tables so remote tables are never truncated.
+	$GLOBALS['__gpu_db_rows']['FROM plugin_gpu_gpu'] = false;
+	expect((new ReplicationRepository(false))->tablesForPoller(2))->toBeNull();
+
+	// gpu_replicate_out aborts without touching remote tables on read failure.
+	$GLOBALS['__gpu_replicated'] = [];
+	$GLOBALS['__gpu_log']        = [];
+	gpu_replicate_out(['remote_poller_id' => 2, 'rcnn_id' => new stdClass()]);
+	expect($GLOBALS['__gpu_replicated'])->toBe([]);
+
+	// gpu_replicate_out truncates plugin_gpu_node, uses non-truncating upsert for non-empty
+	// plugin_gpu_gpu, and skips empty plugin_gpu_retired when the remote table already exists.
+	$GLOBALS['__gpu_db_rows']['FROM plugin_gpu_gpu'] = [['id' => 9, 'node_id' => 2, 'uuid' => 'GPU-00000000-0000-4000-8000-0000000000a1']];
+	$GLOBALS['__gpu_remote_tables']                  = ['plugin_gpu_node', 'plugin_gpu_gpu', 'plugin_gpu_retired'];
+	$GLOBALS['__gpu_replicated']                     = [];
+
+	gpu_replicate_out(['remote_poller_id' => 2, 'rcnn_id' => new stdClass()]);
+
+	expect($GLOBALS['__gpu_replicated'])->toHaveCount(2)
+		->and($GLOBALS['__gpu_replicated'][0]['table'])->toBe('plugin_gpu_node')
+		->and($GLOBALS['__gpu_replicated'][0]['truncate'])->toBeTrue()
+		->and($GLOBALS['__gpu_replicated'][1]['table'])->toBe('plugin_gpu_gpu')
+		->and($GLOBALS['__gpu_replicated'][1]['truncate'])->toBeFalse();
+
+	// When a remote table does not exist yet, an empty push initializes its schema with truncate=false.
+	$GLOBALS['__gpu_remote_tables'] = ['plugin_gpu_node', 'plugin_gpu_gpu'];
+	$GLOBALS['__gpu_replicated']    = [];
+
+	gpu_replicate_out(['remote_poller_id' => 2, 'rcnn_id' => new stdClass()]);
+
+	expect($GLOBALS['__gpu_replicated'])->toHaveCount(3)
+		->and($GLOBALS['__gpu_replicated'][2]['table'])->toBe('plugin_gpu_retired')
+		->and($GLOBALS['__gpu_replicated'][2]['truncate'])->toBeFalse();
+});
+
+it('provisions remote-assigned nodes on the main poller without collecting them', function () {
+	$gpuKey = 'nvidia/GPU-00000000-0000-4000-8000-0000000000a1';
+	$GLOBALS['__gpu_db_exec']       = [];
+	$GLOBALS['__gpu_cacti']         = [];
+	$GLOBALS['__gpu_affected_rows'] = 1;
+	$GLOBALS['__gpu_db_fail']       = [];
+	$GLOBALS['__gpu_db_rows']       = [
+		'LEFT JOIN plugin_gpu_retired' => [
+			['vendor' => 'nvidia', 'uuid' => 'GPU-00000000-0000-4000-8000-0000000000a1', 'gpu_index' => 0, 'name' => 'NVIDIA H100', 'pci_bus_id' => '00000000:18:00.0', 'presence' => 'present'],
+		],
+		'FROM plugin_gpu_node' => [
+			['id' => 2, 'host_id' => 102, 'admin_state' => 'enabled', 'description' => 'remote-node', 'device_id' => 102, 'created_at' => 1, 'updated_at' => 1],
+		],
+		'SELECT status, disabled FROM host' => [
+			['status' => 3, 'disabled' => ''],
+		],
+		'FROM host WHERE id' => [
+			['id' => 102, 'description' => 'remote-node', 'hostname' => 'h2', 'poller_id' => 2, 'status' => 3, 'disabled' => ''],
+		],
+		'FROM `snmp_query`'               => [['id' => 77]],
+		'FROM host_snmp_query'            => [['reindex_method' => 0]],
+		'FROM plugin_gpu_reindex'         => [['requested_at' => 1900, 'reason' => 'new GPU', 'attempts' => 0, 'detail' => '', 'generation' => 1]],
+		'FROM host_snmp_cache' => [
+			['snmp_index' => $gpuKey, 'field_name' => 'gpuKey', 'field_value' => $gpuKey],
+			['snmp_index' => $gpuKey, 'field_name' => 'gpuIndex', 'field_value' => '0'],
+			['snmp_index' => $gpuKey, 'field_name' => 'gpuName', 'field_value' => 'NVIDIA H100'],
+			['snmp_index' => $gpuKey, 'field_name' => 'gpuBusId', 'field_value' => '00000000:18:00.0'],
+		],
+		'FROM plugin_gpu_collection'                => [],
+		'FROM snmp_query_graph'                     => [['id' => 11, 'graph_template_id' => 343]],
+		'FROM graph_local'                          => [],
+		'FROM data_local AS dl INNER JOIN settings' => [],
+		'FROM data_local'                           => [],
+	];
+
+	$neverRead = new class implements ExtendReader {
+		public function read(NodeDevice $device, string $token): ExtendOutput {
+			throw new LogicException('Main poller must not collect a remote-assigned node');
+		}
+	};
+
+	$clock     = new FixedClock(2000);
+	$gpus      = new GpuRepository(false);
+	$collector = new Collector($neverRead, new NvidiaSmiParser(), new Inventory($gpus, new IdentityReconciler(), $clock), $gpus, new ObservationRepository(false), new CollectionRepository(false), new ReindexRepository(false), new LockRepository(false), $clock);
+	$poller    = new Poller(new NodeRepository(false, $clock), new CollectionRepository(false), $collector, new Provisioner(new CactiObjectRepository(false), new CacheRepository(false), new ReindexRepository(false), $clock), new ReindexRepository(false), $clock);
+
+	$stats = $poller->run(Settings::fromRow([]), 60, Poller::MAIN_POLLER);
+
+	expect($stats['nodes'])->toBe(0)
+		->and($stats['remote'])->toBe(1)
+		->and($stats['reindexed'])->toBe(1)
+		->and($stats['graphs'])->toBe(1);
 });

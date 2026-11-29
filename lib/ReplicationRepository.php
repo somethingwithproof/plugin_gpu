@@ -34,17 +34,20 @@ final class ReplicationRepository {
 	}
 
 	/**
-	 * Rows for every replicated plugin table belonging to $pollerId.
+	 * Rows for every replicated plugin table belonging to $pollerId, or null
+	 * when any source query fails so the caller aborts instead of truncating
+	 * remote configuration.
 	 *
-	 * @return array<string, list<array<array-key, mixed>>>
-	 * @param int $pollerId
+	 * @param int $pollerId target remote poller ID
+	 *
+	 * @return array<string, list<array<array-key, mixed>>>|null
 	 */
-	public function tablesForPoller(int $pollerId): array {
+	public function tablesForPoller(int $pollerId): ?array {
 		if ($pollerId < 1) {
 			return [];
 		}
 
-		$nodes = Row::rows(db_fetch_assoc_prepared(
+		$rawNodes = db_fetch_assoc_prepared(
 			'SELECT n.* FROM plugin_gpu_node AS n
 			INNER JOIN host AS h ON h.id = n.host_id
 			WHERE h.poller_id = ?
@@ -52,9 +55,13 @@ final class ReplicationRepository {
 			[$pollerId],
 			true,
 			$this->connection,
-		));
+		);
 
-		$gpus = Row::rows(db_fetch_assoc_prepared(
+		if ($rawNodes === false) {
+			return null;
+		}
+
+		$rawGpus = db_fetch_assoc_prepared(
 			'SELECT g.* FROM plugin_gpu_gpu AS g
 			INNER JOIN plugin_gpu_node AS n ON n.id = g.node_id
 			INNER JOIN host AS h ON h.id = n.host_id
@@ -63,9 +70,13 @@ final class ReplicationRepository {
 			[$pollerId],
 			true,
 			$this->connection,
-		));
+		);
 
-		$retired = Row::rows(db_fetch_assoc_prepared(
+		if ($rawGpus === false) {
+			return null;
+		}
+
+		$rawRetired = db_fetch_assoc_prepared(
 			'SELECT r.* FROM plugin_gpu_retired AS r
 			INNER JOIN plugin_gpu_gpu AS g ON g.id = r.gpu_id
 			INNER JOIN plugin_gpu_node AS n ON n.id = g.node_id
@@ -75,12 +86,16 @@ final class ReplicationRepository {
 			[$pollerId],
 			true,
 			$this->connection,
-		));
+		);
+
+		if ($rawRetired === false) {
+			return null;
+		}
 
 		return [
-			'plugin_gpu_node'    => $nodes,
-			'plugin_gpu_gpu'     => $gpus,
-			'plugin_gpu_retired' => $retired,
+			'plugin_gpu_node'    => Row::rows($rawNodes),
+			'plugin_gpu_gpu'     => Row::rows($rawGpus),
+			'plugin_gpu_retired' => Row::rows($rawRetired),
 		];
 	}
 }

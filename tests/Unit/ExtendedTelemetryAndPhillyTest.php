@@ -365,3 +365,51 @@ it('builds analyzer telemetry entries directly from parsed Reading objects', fun
 		->and($report['fault_correlations'][0]['gang_id'])->toBe('job-99')
 		->and($report['fault_correlations'][0]['fault_signals'])->toBe(['xid_fault']);
 });
+
+it('excludes free MIG instances from physical gang fragmentation, unions blast radius, and classifies unknown compute as unknown_telemetry', function () {
+	// 1) Eight free MIG instances on one node must not create a whole-GPU gang slot.
+	$migGpus = [];
+	$migTel  = [];
+
+	for ($i = 1; $i <= 8; $i++) {
+		$migGpus[]  = philly_gpu($i, 10, Presence::Present, '1g.10gb', EXT_NV_UUID_0);
+		$migTel[$i] = ['util_gpu' => 0.0, 'mem_used' => 0.0, 'mem_total' => 10.0 * 1073741824.0];
+	}
+
+	$migReport = (new GpuClusterUtilizationAnalyzer())->analyze($migGpus, $migTel, gangSize: 8);
+	expect($migReport['totals']['unallocated_free'])->toBe(8)
+		->and($migReport['fragmentation']['total_free_gpus'])->toBe(0)
+		->and($migReport['fragmentation']['whole_gang_slots_available'])->toBe(0)
+		->and($migReport['fragmentation']['stranded_free_gpus'])->toBe(0)
+		->and($migReport['fragmentation']['fragmented_nodes'])->toBe(0);
+
+	// 2) Blast radius is the union of faulted and allocated GPUs (not max(faulted+stalled, allocated)).
+	$blastGpus = [philly_gpu(1, 20), philly_gpu(2, 20)];
+	$blastTel  = [
+		// Unallocated GPU 1 faults (non-critical hw thermal).
+		1 => ['util_gpu' => 0.0, 'mem_used' => 0.0, 'mem_total' => 80.0 * 1073741824.0, 'thr_hw_thermal' => 1.0],
+		// Active allocated GPU 2 in same node scope.
+		2 => ['util_gpu' => 85.0, 'mem_used' => 40.0 * 1073741824.0, 'mem_total' => 80.0 * 1073741824.0],
+	];
+	$blastReport = (new GpuClusterUtilizationAnalyzer())->analyze($blastGpus, $blastTel, gangSize: 2);
+	expect($blastReport['fault_correlations'])->toHaveCount(1)
+		->and($blastReport['fault_correlations'][0]['blast_radius_gpus'])->toBe(2)
+		->and($blastReport['fault_correlations'][0]['severity'])->toBe('warning');
+
+	// Allocated faulted GPU is counted once in the union.
+	$blastTel[1]['mem_used'] = 40.0 * 1073741824.0;
+	$blastReport2            = (new GpuClusterUtilizationAnalyzer())->analyze($blastGpus, $blastTel, gangSize: 2);
+	expect($blastReport2['fault_correlations'][0]['blast_radius_gpus'])->toBe(2);
+
+	// 3) Allocated GPU with unknown compute utilization stays unknown_telemetry (not allocated_idle / stalled).
+	$unknownUtilGpus = [philly_gpu(1, 30), philly_gpu(2, 30)];
+	$unknownUtilTel  = [
+		1 => ['util_gpu' => 0.0, 'mem_used' => 0.0, 'mem_total' => 100.0, 'thr_hw_thermal' => 1.0],
+		2 => ['mem_used' => 50.0, 'mem_total' => 100.0],
+	];
+	$unknownReport = (new GpuClusterUtilizationAnalyzer())->analyze($unknownUtilGpus, $unknownUtilTel, gangSize: 2);
+	expect($unknownReport['totals']['unknown_telemetry'])->toBe(1)
+		->and($unknownReport['totals']['allocated_idle'])->toBe(0)
+		->and($unknownReport['fault_correlations'][0]['stalled_peer_gpu_ids'])->toBe([])
+		->and($unknownReport['fault_correlations'][0]['severity'])->toBe('warning');
+});

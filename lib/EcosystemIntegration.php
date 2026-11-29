@@ -107,6 +107,10 @@ final class EcosystemIntegration {
 				'annotations' => self::READ_ONLY_ANNOTATIONS,
 				'permission'  => $permission,
 				'execute'     => function (int $userId, \stdClass $args): array {
+					if ($userId < 1 || !($this->hasViewRealm)($userId)) {
+						return ['nodes' => []];
+					}
+
 					$stateFilter = isset($args->adminState) && is_string($args->adminState) ? $args->adminState : null;
 					$items       = [];
 
@@ -177,6 +181,10 @@ final class EcosystemIntegration {
 				'annotations' => self::READ_ONLY_ANNOTATIONS,
 				'permission'  => $permission,
 				'execute'     => function (int $userId, \stdClass $args): array {
+					if ($userId < 1 || !($this->hasViewRealm)($userId)) {
+						return ['devices' => []];
+					}
+
 					$allowedNodes = [];
 
 					foreach ($this->nodes->all() as $node) {
@@ -250,6 +258,20 @@ final class EcosystemIntegration {
 				'annotations' => self::READ_ONLY_ANNOTATIONS,
 				'permission'  => $permission,
 				'execute'     => function (int $userId): array {
+					if ($userId < 1 || !($this->hasViewRealm)($userId)) {
+						return [
+							'status'       => 'ok',
+							'nodesTotal'   => 0,
+							'nodesHealthy' => 0,
+							'nodesStale'   => 0,
+							'nodesFailed'  => 0,
+							'gpusPresent'  => 0,
+							'gpusAbsent'   => 0,
+							'migInstances' => 0,
+							'pendingMoves' => 0,
+						];
+					}
+
 					$now         = $this->clock->now();
 					$settings    = $this->settings->load();
 					$collections = $this->collections->all();
@@ -735,16 +757,21 @@ final class EcosystemIntegration {
 			/**
 			 * @param array<string, mixed> $desired
 			 * @param array<string, mixed> $options
-			 * @return list<array{operation: string, key: string, message: string}>
+			 * @return array{valid: bool, plan_hash: string, operations: list<array{operation: string, key: string, message: string}>, errors: list<string>}
 			 */
 			'plan'          => static function (array $desired, array $options = []) use ($casc): array {
 				$plan = $casc->plan(self::unwrapCascConfig($desired));
 
 				if (!$plan['valid']) {
-					return array_map(
-						static fn (string $err): array => ['operation' => 'error', 'key' => 'gpu', 'message' => $err],
-						$plan['errors'],
-					);
+					return [
+						'valid'      => false,
+						'plan_hash'  => '',
+						'operations' => array_map(
+							static fn (string $err): array => ['operation' => 'error', 'key' => 'gpu', 'message' => $err],
+							$plan['errors'],
+						),
+						'errors' => $plan['errors'],
+					];
 				}
 
 				$items = [];
@@ -765,7 +792,12 @@ final class EcosystemIntegration {
 					];
 				}
 
-				return $items;
+				return [
+					'valid'      => true,
+					'plan_hash'  => $plan['plan_hash'],
+					'operations' => $items,
+					'errors'     => [],
+				];
 			},
 			/**
 			 * @param array<string, mixed> $desired

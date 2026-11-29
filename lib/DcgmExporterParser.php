@@ -23,12 +23,13 @@ namespace Somethingwithproof\Gpu;
  * Read-only Prometheus text-format parser for NVIDIA DCGM Exporter output
  * (REQ-DCGM-001 to REQ-DCGM-006, REQ-MIG-001 to REQ-MIG-005).
  *
- * Supports both legacy (3.3-4.8: DCGM_FI_DEV_GPU_UTIL, DCGM_FI_DEV_FB_USED,
+ * Supports both legacy (3.3.9-4.8: DCGM_FI_DEV_GPU_UTIL, DCGM_FI_DEV_FB_USED,
  * DCGM_FI_DEV_POWER_USAGE, DCGM_FI_DEV_GPU_TEMP, DCGM_FI_DEV_CLOCK_THROTTLE_REASONS)
  * and 4.9+ (_RATIO, _BYTES, _WATTS, _CELSIUS, _CLOCKS_EVENT_REASONS) series,
  * as well as extended enterprise telemetry (NVLink, PCIe, HBM temperature,
  * SM/Tensor Core occupancy, XID errors, and fan speed) stored in
- * Reading::$vendorExtensions.
+ * Reading::$vendorExtensions. Older pre-3.3.9 exporters that omit pci_bus_id
+ * are out of scope because GpuReport requires a validated PCI bus ID.
  *
  * Security controls (docs/research/dcgm-exporter.md):
  * - Keys every GPU by UUID (never DCGM GPU ID).
@@ -496,12 +497,7 @@ final class DcgmExporterParser {
 		$rawLabels = '';
 
 		if ($pos < $len && $line[$pos] === '{') {
-			$close = strpos($line, '}', $pos + 1);
-
-			if ($close === false) {
-				throw new CollectionError(ExecutionState::InvalidOutput, sprintf('DCGM line %d is not a valid Prometheus sample', $lineNumber), 1);
-			}
-
+			$close     = $this->findLabelBlockClose($line, $pos, $lineNumber);
 			$rawLabels = substr($line, $pos + 1, $close - $pos - 1);
 			$pos       = $close + 1;
 		}
@@ -539,6 +535,60 @@ final class DcgmExporterParser {
 		$value = $this->parseValue($rawVal, $lineNumber);
 
 		return ['metric' => $metric, 'raw_labels' => $rawLabels, 'value' => $value, 'timestamp' => $ts];
+	}
+
+	/**
+	 * Locate the closing `}` of a Prometheus label block while ignoring braces
+	 * inside quoted label values and handling backslash escapes.
+	 *
+	 * @param string $line       trimmed sample line
+	 * @param int    $openPos    byte offset of the opening `{`
+	 * @param int    $lineNumber 1-based line number for error reporting
+	 *
+	 * @return int byte offset of the matching `}`
+	 *
+	 * @throws CollectionError
+	 */
+	private function findLabelBlockClose(string $line, int $openPos, int $lineNumber): int {
+		$len     = strlen($line);
+		$pos     = $openPos + 1;
+		$inQuote = false;
+
+		while ($pos < $len) {
+			if ($inQuote) {
+				$pos += strcspn($line, '"\\', $pos);
+
+				if ($pos >= $len) {
+					break;
+				}
+
+				if ($line[$pos] === '\\') {
+					if ($pos + 1 >= $len) {
+						throw new CollectionError(ExecutionState::InvalidOutput, sprintf('DCGM line %d has a dangling escape in metric labels', $lineNumber), 1);
+					}
+
+					$pos += 2;
+				} else {
+					$inQuote = false;
+					$pos++;
+				}
+			} else {
+				$pos += strcspn($line, '"}', $pos);
+
+				if ($pos >= $len) {
+					break;
+				}
+
+				if ($line[$pos] === '"') {
+					$inQuote = true;
+					$pos++;
+				} else {
+					return $pos;
+				}
+			}
+		}
+
+		throw new CollectionError(ExecutionState::InvalidOutput, sprintf('DCGM line %d is not a valid Prometheus sample', $lineNumber), 1);
 	}
 
 	/**
@@ -603,7 +653,11 @@ final class DcgmExporterParser {
 			while ($pos < $length) {
 				$ch = $raw[$pos];
 
-				if ($ch === '\\' && $pos + 1 < $length) {
+				if ($ch === '\\') {
+					if ($pos + 1 >= $length) {
+						throw new CollectionError(ExecutionState::InvalidOutput, sprintf('DCGM line %d has a dangling escape in metric labels', $lineNumber), 1);
+					}
+
 					$next = $raw[$pos + 1];
 					$val .= match ($next) {
 						'n'     => "\n",

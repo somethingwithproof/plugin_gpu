@@ -78,10 +78,14 @@ it('normalizes AMD Instinct MI300 amd-smi JSON into MetricModel with separate th
 			'throttle' => [
 				'accumulation_counter'             => ['value' => 1000, 'unit' => 'ticks'],
 				'ppt_accumulated'                  => ['value' => 45, 'unit' => 'ticks'],
-				'ppt_violation_status'             => true,
-				'socket_thermal_violation_status'  => false,
+				'ppt_violation_status'             => 'ACTIVE',
+				'socket_thermal_violation_status'  => 'NOT ACTIVE',
 				'hbm_thermal_violation_status'     => 'N/A',
-				'vr_thermal_violation_status'      => false,
+				'vr_thermal_violation_status'      => 'NOT ACTIVE',
+			],
+			'pcie' => [
+				'current_bandwidth_sent'     => ['value' => 128, 'unit' => 'Mb/s'],
+				'current_bandwidth_received' => ['value' => 64, 'unit' => 'Mb/s'],
 			],
 		],
 	], JSON_THROW_ON_ERROR);
@@ -116,7 +120,9 @@ it('normalizes AMD Instinct MI300 amd-smi JSON into MetricModel with separate th
 		->and($reading->values['thr_hw_slowdown'])->toBeNull()
 		->and($reading->mask)->toBeNull()
 		->and($reading->vendorExtensions['ppt_accumulated'])->toBe(45.0)
-		->and($reading->vendorExtensions['accumulation_counter'])->toBe(1000.0);
+		->and($reading->vendorExtensions['accumulation_counter'])->toBe(1000.0)
+		->and($reading->vendorExtensions['pcie_tx_bytes'])->toBe(128.0 * MetricModel::MIB)
+		->and($reading->vendorExtensions['pcie_rx_bytes'])->toBe(64.0 * MetricModel::MIB);
 });
 
 it('leaves ASIC-unsupported fields as unknown on older MI250 generations', function () {
@@ -167,4 +173,61 @@ it('reconciles a mixed NVIDIA and AMD node snapshot cleanly in IdentityReconcile
 	expect($changes->created)->toHaveCount(2)
 		->and($changes->created[0]->vendor)->toBe(Vendor::Nvidia)
 		->and($changes->created[1]->vendor)->toBe(Vendor::Amd);
+});
+
+it('normalizes GPU- prefixed and bare AMD UUIDs consistently and detects canonical duplicates', function () {
+	$listJson = json_encode([
+		['gpu' => 0, 'bdf' => '0000:0c:00.0', 'uuid' => 'GPU-' . strtoupper(AMD_UUID_0), 'market_name' => 'AMD Instinct MI300X'],
+	], JSON_THROW_ON_ERROR);
+	$metricJson = json_encode([
+		['uuid' => AMD_UUID_0, 'bdf' => '0000:0c:00.0', 'usage' => ['gfx_activity' => ['value' => 33, 'unit' => '%']]],
+	], JSON_THROW_ON_ERROR);
+
+	$collection = (new AmdSmiParser())->parseJson($listJson, $metricJson, 1800000900);
+	expect($collection->readings)->toHaveCount(1)
+		->and($collection->readings[0]->report->uuid)->toBe(AMD_UUID_0)
+		->and($collection->readings[0]->values['util_gpu'])->toBe(33.0);
+
+	$dupList = json_encode([
+		['gpu' => 0, 'bdf' => '0000:0c:00.0', 'uuid' => 'GPU-' . AMD_UUID_0],
+		['gpu' => 1, 'bdf' => '0000:0d:00.0', 'uuid' => AMD_UUID_0],
+	], JSON_THROW_ON_ERROR);
+
+	expect(fn () => (new AmdSmiParser())->parseJson($dupList, '[]', 1800000900))
+		->toThrow(CollectionError::class, 'duplicate GPU UUID');
+});
+
+it('matches AMD metric rows by normalized BDF when UUID is absent and rejects ambiguous BDFs', function () {
+	$listJson = json_encode([
+		['gpu' => 0, 'bdf' => '0000:0c:00.0', 'uuid' => AMD_UUID_0, 'market_name' => 'AMD Instinct MI300X'],
+		['gpu' => 1, 'bdf' => '0000:0d:00.0', 'uuid' => AMD_UUID_1, 'market_name' => 'AMD Instinct MI300X'],
+	], JSON_THROW_ON_ERROR);
+
+	// Metric row has only BDF (8-digit domain spelling) and no UUID or gpu ordinal.
+	$metricByBdf = json_encode([
+		['bdf' => '00000000:0D:00.0', 'usage' => ['gfx_activity' => ['value' => 61, 'unit' => '%']]],
+	], JSON_THROW_ON_ERROR);
+
+	$reading = (new AmdSmiParser())->parseJson($listJson, $metricByBdf, 1800000950)->readings[0];
+	expect($reading->report->uuid)->toBe(AMD_UUID_1)
+		->and($reading->values['util_gpu'])->toBe(61.0);
+
+	// Contradicting UUID is still rejected even when BDF matches a list row.
+	$badUuid = json_encode([
+		['uuid' => '99999999-9999-9999-9999-999999999999', 'bdf' => '0000:0c:00.0'],
+	], JSON_THROW_ON_ERROR);
+	expect(fn () => (new AmdSmiParser())->parseJson($listJson, $badUuid, 1800000950))
+		->toThrow(CollectionError::class, 'UUID does not match');
+
+	// Ambiguous BDF in list is rejected when metric supplies only BDF.
+	$ambiguousList = json_encode([
+		['gpu' => 0, 'bdf' => '0000:0c:00.0', 'uuid' => AMD_UUID_0],
+		['gpu' => 1, 'bdf' => '0000:0c:00.0', 'uuid' => AMD_UUID_1],
+	], JSON_THROW_ON_ERROR);
+	$metricAmbiguous = json_encode([
+		['bdf' => '0000:0c:00.0'],
+	], JSON_THROW_ON_ERROR);
+
+	expect(fn () => (new AmdSmiParser())->parseJson($ambiguousList, $metricAmbiguous, 1800000950))
+		->toThrow(CollectionError::class, 'ambiguous');
 });

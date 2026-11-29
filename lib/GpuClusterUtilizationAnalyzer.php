@@ -144,7 +144,7 @@ final class GpuClusterUtilizationAnalyzer {
 		/** @var array<string, int> $migProfiles */
 		$migProfiles = [];
 
-		/** @var array<int, array{node_id: int, gpus_present: int, mig_instances: int, active_compute: int, allocated_idle: int, unallocated_free: int, unknown_telemetry: int, faulted_gpus: int}> $nodeBuckets */
+		/** @var array<int, array{node_id: int, gpus_present: int, mig_instances: int, active_compute: int, allocated_idle: int, unallocated_free: int, physical_free: int, unknown_telemetry: int, faulted_gpus: int}> $nodeBuckets */
 		$nodeBuckets = [];
 
 		/** @var array<string, array{node_id: int, gang_id: string, faulted_gpu_ids: list<int>, stalled_peer_gpu_ids: list<int>, all_allocated_ids: list<int>, signals: array<string, true>}> $gangBuckets */
@@ -159,6 +159,7 @@ final class GpuClusterUtilizationAnalyzer {
 					'active_compute'    => 0,
 					'allocated_idle'    => 0,
 					'unallocated_free'  => 0,
+					'physical_free'     => 0,
 					'unknown_telemetry' => 0,
 					'faulted_gpus'      => 0,
 				];
@@ -198,6 +199,12 @@ final class GpuClusterUtilizationAnalyzer {
 			} elseif ($state === self::STATE_UNALLOCATED_FREE) {
 				$unallocatedFree++;
 				$nodeBuckets[$gpu->nodeId]['unallocated_free']++;
+
+				// Gang-scheduled locality fragmentation counts whole physical GPUs;
+				// MIG partitions are tracked separately in mig_profiles.
+				if (!$gpu->isMig()) {
+					$nodeBuckets[$gpu->nodeId]['physical_free']++;
+				}
 			} else {
 				$unknownTelemetry++;
 				$nodeBuckets[$gpu->nodeId]['unknown_telemetry']++;
@@ -263,7 +270,7 @@ final class GpuClusterUtilizationAnalyzer {
 		$nodeRows        = [];
 
 		foreach ($nodeBuckets as $bucket) {
-			$nodeFree     = $bucket['unallocated_free'];
+			$nodeFree     = $bucket['physical_free'];
 			$nodeSlots    = intdiv($nodeFree, $gangSize);
 			$nodeStranded = $nodeFree % $gangSize;
 
@@ -281,7 +288,7 @@ final class GpuClusterUtilizationAnalyzer {
 				'mig_instances'      => $bucket['mig_instances'],
 				'active_compute'     => $bucket['active_compute'],
 				'allocated_idle'     => $bucket['allocated_idle'],
-				'unallocated_free'   => $nodeFree,
+				'unallocated_free'   => $bucket['unallocated_free'],
 				'unknown_telemetry'  => $bucket['unknown_telemetry'],
 				'stranded_free_gpus' => $nodeStranded,
 				'whole_gang_slots'   => $nodeSlots,
@@ -300,8 +307,12 @@ final class GpuClusterUtilizationAnalyzer {
 			sort($signals, SORT_STRING);
 
 			$stalledCount = count($gang['stalled_peer_gpu_ids']);
-			$faultedCount = count($gang['faulted_gpu_ids']);
-			$blastRadius  = max($faultedCount + $stalledCount, count($gang['all_allocated_ids']));
+			$affectedIds  = array_unique(array_merge(
+				$gang['faulted_gpu_ids'],
+				$gang['stalled_peer_gpu_ids'],
+				$gang['all_allocated_ids'],
+			));
+			$blastRadius = count($affectedIds);
 
 			$severity = 'warning';
 
@@ -485,7 +496,7 @@ final class GpuClusterUtilizationAnalyzer {
 		}
 
 		if ($allocated) {
-			return self::STATE_ALLOCATED_IDLE;
+			return $util === null ? self::STATE_UNKNOWN_TELEMETRY : self::STATE_ALLOCATED_IDLE;
 		}
 
 		return self::STATE_UNALLOCATED_FREE;

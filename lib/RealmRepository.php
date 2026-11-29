@@ -33,6 +33,32 @@ final class RealmRepository {
 	}
 
 	/**
+	 * Check whether the given Cacti user exists and is enabled.
+	 *
+	 * Cacti's is_realm_allowed($realm, $userId) checks realm grants without
+	 * checking user_auth.enabled when $userId is passed explicitly.
+	 *
+	 * @param int $userId Cacti user_auth.id
+	 *
+	 * @return bool
+	 */
+	public function isUserEnabled(int $userId): bool {
+		if ($userId < 1) {
+			return false;
+		}
+
+		$enabled = db_fetch_cell_prepared(
+			'SELECT enabled FROM user_auth WHERE id = ?',
+			[$userId],
+			'',
+			true,
+			$this->connection,
+		);
+
+		return is_string($enabled) && strtolower(trim($enabled)) === 'on';
+	}
+
+	/**
 	 * Return Cacti realm IDs (plugin_realms.id + 100) granting View or higher
 	 * access to GPU monitoring.
 	 *

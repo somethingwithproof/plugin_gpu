@@ -80,18 +80,26 @@ final class AmdSmiParser {
 
 		/** @var array<string, array<array-key, mixed>> $identityByKey */
 		$identityByKey = [];
+		/** @var array<string, array<array-key, mixed>> $identityByBdf */
+		$identityByBdf = [];
+		/** @var array<string, true> $ambiguousBdfs */
+		$ambiguousBdfs = [];
 		/** @var array<int|string, array<array-key, mixed>> $identityByGpu */
 		$identityByGpu = [];
 
 		foreach ($listData as $index => $entry) {
-			$uuid = $this->stringField($entry, ['uuid', 'gpu_uuid', 'hip_uuid']);
-			$bdf  = $this->stringField($entry, ['bdf', 'gpu_bdf', 'pci_bus_id']);
+			$uuid     = $this->stringField($entry, ['uuid', 'gpu_uuid', 'hip_uuid']);
+			$normUuid = $this->normalizeAmdUuid($uuid);
+			$bdf      = $this->stringField($entry, ['bdf', 'gpu_bdf', 'pci_bus_id']);
+			$normBdf  = $this->normalizeBdf($bdf);
 
-			if ($uuid === '' || $bdf === '') {
-				throw new CollectionError(ExecutionState::InvalidOutput, sprintf('AMD list entry %d is missing uuid or bdf', $index + 1), 1);
+			if ($normUuid === '' || $normBdf === '') {
+				throw new CollectionError(
+					ExecutionState::InvalidOutput,
+					sprintf('AMD list entry %d is missing uuid or bdf', $index + 1),
+					1,
+				);
 			}
-
-			$normUuid = strtolower($uuid);
 
 			if (isset($identityByKey[$normUuid])) {
 				throw new CollectionError(ExecutionState::InvalidOutput, 'AMD list reported duplicate GPU UUID', 1);
@@ -99,7 +107,17 @@ final class AmdSmiParser {
 
 			$identityByKey[$normUuid] = $entry;
 
-			if (isset($entry['gpu']) && (is_int($entry['gpu']) || (is_string($entry['gpu']) && ctype_digit($entry['gpu'])))) {
+			if (isset($identityByBdf[$normBdf]) || isset($ambiguousBdfs[$normBdf])) {
+				unset($identityByBdf[$normBdf]);
+				$ambiguousBdfs[$normBdf] = true;
+			} else {
+				$identityByBdf[$normBdf] = $entry;
+			}
+
+			if (
+				isset($entry['gpu'])
+				&& (is_int($entry['gpu']) || (is_string($entry['gpu']) && ctype_digit($entry['gpu'])))
+			) {
 				$identityByGpu[(string) $entry['gpu']] = $entry;
 			}
 		}
@@ -109,9 +127,16 @@ final class AmdSmiParser {
 		$driver   = '';
 
 		foreach ($metricData as $index => $entry) {
-			$matched = $this->matchIdentity($entry, $identityByKey, $identityByGpu, $index + 1);
+			$matched = $this->matchIdentity(
+				$entry,
+				$identityByKey,
+				$identityByBdf,
+				$ambiguousBdfs,
+				$identityByGpu,
+				$index + 1,
+			);
 
-			$uuid        = $this->stringField($matched, ['uuid', 'gpu_uuid', 'hip_uuid']);
+			$uuid        = $this->normalizeAmdUuid($this->stringField($matched, ['uuid', 'gpu_uuid', 'hip_uuid']));
 			$bdf         = $this->stringField($matched, ['bdf', 'gpu_bdf', 'pci_bus_id']);
 			$gpuIndex    = $this->intField($matched, ['gpu', 'gpu_index']);
 			$name        = $this->stringField($matched, ['market_name', 'product_name', 'asic_name', 'name']);
@@ -236,8 +261,13 @@ final class AmdSmiParser {
 	 * Match a metric entry to its identity record from amd-smi list and reject
 	 * any BDF or UUID mismatch (REQ-AMD-002).
 	 *
+	 * Lookup priority: canonical UUID, then unambiguous normalized BDF, then
+	 * GPU ordinal index. A contradicting UUID or BDF is always rejected.
+	 *
 	 * @param array<array-key, mixed>                    $entry         metric record
-	 * @param array<string, array<array-key, mixed>>     $identityByKey lowercased UUID => list entry
+	 * @param array<string, array<array-key, mixed>>     $identityByKey canonical UUID => list entry
+	 * @param array<string, array<array-key, mixed>>     $identityByBdf normalized BDF => unique list entry
+	 * @param array<string, true>                        $ambiguousBdfs BDFs shared by multiple list entries
 	 * @param array<int|string, array<array-key, mixed>> $identityByGpu GPU index => list entry
 	 * @param int                                        $position      1-based entry index for errors
 	 *
@@ -245,34 +275,110 @@ final class AmdSmiParser {
 	 *
 	 * @throws CollectionError
 	 */
-	private function matchIdentity(array $entry, array $identityByKey, array $identityByGpu, int $position): array {
-		$entryUuid = strtolower($this->stringField($entry, ['uuid', 'gpu_uuid', 'hip_uuid']));
-		$entryBdf  = strtolower($this->stringField($entry, ['bdf', 'gpu_bdf', 'pci_bus_id']));
+	private function matchIdentity(
+		array $entry,
+		array $identityByKey,
+		array $identityByBdf,
+		array $ambiguousBdfs,
+		array $identityByGpu,
+		int $position,
+	): array {
+		$entryUuid = $this->normalizeAmdUuid($this->stringField($entry, ['uuid', 'gpu_uuid', 'hip_uuid']));
+		$entryBdf  = $this->normalizeBdf($this->stringField($entry, ['bdf', 'gpu_bdf', 'pci_bus_id']));
 		$matched   = null;
 
 		if ($entryUuid !== '') {
 			$matched = $identityByKey[$entryUuid] ?? null;
 
 			if ($matched === null) {
-				throw new CollectionError(ExecutionState::InvalidOutput, sprintf('AMD metric entry %d UUID does not match amd-smi list', $position), 1);
+				throw new CollectionError(
+					ExecutionState::InvalidOutput,
+					sprintf('AMD metric entry %d UUID does not match amd-smi list', $position),
+					1,
+				);
 			}
-		} elseif (isset($entry['gpu']) && (is_int($entry['gpu']) || (is_string($entry['gpu']) && ctype_digit($entry['gpu'])))) {
+		} elseif ($entryBdf !== '') {
+			if (isset($ambiguousBdfs[$entryBdf])) {
+				throw new CollectionError(
+					ExecutionState::InvalidOutput,
+					sprintf('AMD metric entry %d BDF is ambiguous in amd-smi list', $position),
+					1,
+				);
+			}
+
+			$matched = $identityByBdf[$entryBdf] ?? null;
+
+			if ($matched === null) {
+				throw new CollectionError(
+					ExecutionState::InvalidOutput,
+					sprintf('AMD metric entry %d BDF does not match amd-smi list', $position),
+					1,
+				);
+			}
+		} elseif (
+			isset($entry['gpu'])
+			&& (is_int($entry['gpu']) || (is_string($entry['gpu']) && ctype_digit($entry['gpu'])))
+		) {
 			$matched = $identityByGpu[(string) $entry['gpu']] ?? null;
 
 			if ($matched === null) {
-				throw new CollectionError(ExecutionState::InvalidOutput, sprintf('AMD metric entry %d GPU index does not match amd-smi list', $position), 1);
+				throw new CollectionError(
+					ExecutionState::InvalidOutput,
+					sprintf('AMD metric entry %d GPU index does not match amd-smi list', $position),
+					1,
+				);
 			}
 		} else {
-			throw new CollectionError(ExecutionState::InvalidOutput, sprintf('AMD metric entry %d has no stable identity key', $position), 1);
+			throw new CollectionError(
+				ExecutionState::InvalidOutput,
+				sprintf('AMD metric entry %d has no stable identity key', $position),
+				1,
+			);
 		}
 
-		$listBdf = strtolower($this->stringField($matched, ['bdf', 'gpu_bdf', 'pci_bus_id']));
+		$listBdf = $this->normalizeBdf($this->stringField($matched, ['bdf', 'gpu_bdf', 'pci_bus_id']));
 
 		if ($entryBdf !== '' && $listBdf !== '' && $entryBdf !== $listBdf) {
-			throw new CollectionError(ExecutionState::InvalidOutput, sprintf('AMD metric entry %d BDF does not match amd-smi list', $position), 1);
+			throw new CollectionError(
+				ExecutionState::InvalidOutput,
+				sprintf('AMD metric entry %d BDF does not match amd-smi list', $position),
+				1,
+			);
 		}
 
 		return $matched;
+	}
+
+	/**
+	 * Canonicalize an AMD GPU UUID to lowercase without an optional GPU- prefix
+	 * so list and metric payloads join consistently with GpuReport::create().
+	 *
+	 * @param string $uuid raw UUID string from amd-smi
+	 *
+	 * @return string
+	 */
+	private function normalizeAmdUuid(string $uuid): string {
+		$lower = strtolower(trim($uuid));
+
+		return str_starts_with($lower, 'gpu-') ? substr($lower, 4) : $lower;
+	}
+
+	/**
+	 * Canonicalize a PCI BDF string (domain:bus:device.function) to lowercase
+	 * with an eight-digit domain so 4-digit and 8-digit spellings match.
+	 *
+	 * @param string $bdf raw BDF string from amd-smi
+	 *
+	 * @return string
+	 */
+	private function normalizeBdf(string $bdf): string {
+		$lower = strtolower(trim($bdf));
+
+		if (preg_match('/^([0-9a-f]{4,8}):([0-9a-f]{2}):([0-9a-f]{2})\.([0-7])$/', $lower, $parts) === 1) {
+			return sprintf('%08s:%s:%s.%s', $parts[1], $parts[2], $parts[3], $parts[4]);
+		}
+
+		return $lower;
 	}
 
 	/**
@@ -373,12 +479,42 @@ final class AmdSmiParser {
 
 		$pcie = $this->subArray($entry, 'pcie');
 
-		if (array_key_exists('tx', $pcie) || array_key_exists('tx_bytes', $pcie) || array_key_exists('bandwidth_tx', $pcie)) {
-			$out[ExtendedGpuTelemetry::KEY_PCIE_TX_BYTES] = $this->unwrapThroughputBytes($pcie['tx_bytes'] ?? $pcie['tx'] ?? $pcie['bandwidth_tx'] ?? null);
+		if (
+			array_key_exists('tx', $pcie)
+			|| array_key_exists('tx_bytes', $pcie)
+			|| array_key_exists('bandwidth_tx', $pcie)
+			|| array_key_exists('current_bandwidth_sent', $pcie)
+		) {
+			$rawTx = $pcie['tx_bytes']
+				?? $pcie['tx']
+				?? $pcie['bandwidth_tx']
+				?? $pcie['current_bandwidth_sent']
+				?? null;
+			$txDefaultUnit = (
+				!array_key_exists('tx_bytes', $pcie)
+				&& !array_key_exists('tx', $pcie)
+				&& !array_key_exists('bandwidth_tx', $pcie)
+			) ? 'mb/s' : 'b';
+			$out[ExtendedGpuTelemetry::KEY_PCIE_TX_BYTES] = $this->unwrapThroughputBytes($rawTx, $txDefaultUnit);
 		}
 
-		if (array_key_exists('rx', $pcie) || array_key_exists('rx_bytes', $pcie) || array_key_exists('bandwidth_rx', $pcie)) {
-			$out[ExtendedGpuTelemetry::KEY_PCIE_RX_BYTES] = $this->unwrapThroughputBytes($pcie['rx_bytes'] ?? $pcie['rx'] ?? $pcie['bandwidth_rx'] ?? null);
+		if (
+			array_key_exists('rx', $pcie)
+			|| array_key_exists('rx_bytes', $pcie)
+			|| array_key_exists('bandwidth_rx', $pcie)
+			|| array_key_exists('current_bandwidth_received', $pcie)
+		) {
+			$rawRx = $pcie['rx_bytes']
+				?? $pcie['rx']
+				?? $pcie['bandwidth_rx']
+				?? $pcie['current_bandwidth_received']
+				?? null;
+			$rxDefaultUnit = (
+				!array_key_exists('rx_bytes', $pcie)
+				&& !array_key_exists('rx', $pcie)
+				&& !array_key_exists('bandwidth_rx', $pcie)
+			) ? 'mb/s' : 'b';
+			$out[ExtendedGpuTelemetry::KEY_PCIE_RX_BYTES] = $this->unwrapThroughputBytes($rawRx, $rxDefaultUnit);
 		}
 
 		if (array_key_exists('replay_count', $pcie)) {
@@ -543,7 +679,13 @@ final class AmdSmiParser {
 					return 1.0;
 				}
 
-				if ($lower === 'false' || $lower === 'no' || $lower === 'inactive' || $lower === '0') {
+				if (
+					$lower === 'false'
+					|| $lower === 'no'
+					|| $lower === 'inactive'
+					|| $lower === 'not active'
+					|| $lower === '0'
+				) {
 					return 0.0;
 				}
 			}
@@ -643,23 +785,27 @@ final class AmdSmiParser {
 	/**
 	 * Unwrap an interconnect throughput or byte counter into bytes.
 	 *
-	 * @param mixed $raw wrapped or bare numeric interconnect value
+	 * @param mixed  $raw         wrapped or bare numeric interconnect value
+	 * @param string $defaultUnit fallback unit when $raw carries no unit field
 	 *
 	 * @return ?float
 	 */
-	private function unwrapThroughputBytes(mixed $raw): ?float {
+	private function unwrapThroughputBytes(mixed $raw, string $defaultUnit = 'b'): ?float {
 		$value = $this->unwrapNumber($raw);
 
 		if ($value === null) {
 			return null;
 		}
 
-		$unit = 'b';
+		$unit = strtolower(trim($defaultUnit));
 
 		if (is_array($raw) && isset($raw['unit']) && is_string($raw['unit'])) {
 			$unit = strtolower(trim($raw['unit']));
 		}
 
+		// amd-smi (amdsmi_commands.py) computes PCIe sent/received in MiB/s
+		// (bytes // 1024 // 1024) and labels the JSON unit "Mb/s", so
+		// case-insensitive 'mb/s' maps to MetricModel::MIB bytes/s.
 		return match ($unit) {
 			'kb', 'kib', 'kb/s', 'kib/s' => $value * 1024.0,
 			'mb', 'mib', 'mb/s', 'mib/s' => $value * MetricModel::MIB,

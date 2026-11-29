@@ -500,9 +500,9 @@ function gpu_casc(): \Somethingwithproof\Gpu\CascProvider {
 }
 
 /**
- * Check whether the given Cacti user holds a GPU View (or higher) realm.
- * Uses user-scoped realm lookup so stateless token and CLI callers succeed
- * without an active PHP web session.
+ * Check whether the given Cacti user is enabled and holds a GPU View (or
+ * higher) realm. Uses user-scoped realm lookup so stateless token and CLI
+ * callers succeed without an active PHP web session.
  *
  * @param int $userId
  * @return bool
@@ -512,7 +512,13 @@ function gpu_user_view_allowed(int $userId): bool {
 		return false;
 	}
 
-	foreach ((new \Somethingwithproof\Gpu\RealmRepository(false))->viewRealmIds() as $realmId) {
+	$repo = new \Somethingwithproof\Gpu\RealmRepository(false);
+
+	if ((int) read_config_option('auth_method') !== 0 && !$repo->isUserEnabled($userId)) {
+		return false;
+	}
+
+	foreach ($repo->viewRealmIds() as $realmId) {
 		if (is_realm_allowed($realmId, $userId)) {
 			return true;
 		}
@@ -542,7 +548,7 @@ function gpu_ecosystem(): \Somethingwithproof\Gpu\EcosystemIntegration {
 			return gpu_user_view_allowed($userId);
 		},
 		function (int $userId, int $hostId): bool {
-			return is_device_allowed($hostId, $userId);
+			return $userId > 0 && $hostId > 0 && function_exists('is_device_allowed') && is_device_allowed($hostId, $userId);
 		},
 		$interval,
 	);
@@ -550,7 +556,10 @@ function gpu_ecosystem(): \Somethingwithproof\Gpu\EcosystemIntegration {
 
 /**
  * replicate_out hook: push plugin configuration tables scoped to the target
- * remote data collector (REQ-REM-002).
+ * remote data collector (REQ-REM-002). Aborts if any source read fails so a
+ * database error never truncates remote configuration. Preserves GPU and
+ * retired records discovered only on the remote collector by using
+ * non-truncating replacement for plugin_gpu_gpu and plugin_gpu_retired.
  *
  * @param mixed $data
  * @return mixed
@@ -567,10 +576,23 @@ function gpu_replicate_out($data) {
 		return $data;
 	}
 
-	$repo = new \Somethingwithproof\Gpu\ReplicationRepository(false);
+	$repo   = new \Somethingwithproof\Gpu\ReplicationRepository(false);
+	$tables = $repo->tablesForPoller($pollerId);
 
-	foreach ($repo->tablesForPoller($pollerId) as $table => $rows) {
-		replicate_out_table($rcnnId, $rows, $table, $pollerId);
+	if ($tables === null) {
+		cacti_log(sprintf('ERROR: Remote poller %d replication aborted because plugin tables could not be read', $pollerId), false, 'GPU');
+
+		return $data;
+	}
+
+	foreach ($tables as $table => $rows) {
+		if ($table === 'plugin_gpu_node') {
+			replicate_out_table($rcnnId, $rows, $table, $pollerId, true);
+		} elseif ($rows !== array() || (function_exists('db_table_exists') && !db_table_exists($table, false, $rcnnId))) {
+			// Core's replicate_out_table() truncates even when $truncate is false if $rows is empty,
+			// so only push non-empty GPU/retired sets or initialize a missing remote table.
+			replicate_out_table($rcnnId, $rows, $table, $pollerId, false);
+		}
 	}
 
 	return $data;
@@ -578,21 +600,45 @@ function gpu_replicate_out($data) {
 
 /**
  * remote_agent hook: serve read-only inventory and health actions on a remote
- * data collector (REQ-AGENT-001, REQ-AGENT-002).
+ * data collector (REQ-AGENT-001, REQ-AGENT-002). Accepts Cacti's scalar action
+ * string, emits JSON and returns true when handled, and passes unrecognized
+ * actions through unchanged.
  *
  * @param mixed $data
  * @return mixed
  */
 function gpu_remote_agent($data) {
-	if (!gpu_boot() || !is_array($data)) {
+	if (!gpu_boot()) {
 		return $data;
 	}
 
-	$action = isset($data['action']) && is_string($data['action']) ? $data['action'] : '';
-	$result = gpu_ecosystem()->handleRemoteAgent($action);
+	if (is_string($data)) {
+		$result = gpu_ecosystem()->handleRemoteAgent($data);
 
-	if ($result !== null) {
-		$data['result'] = $result;
+		if ($result !== null) {
+			if (!headers_sent()) {
+				header('Content-Type: application/json; charset=UTF-8');
+			}
+
+			$json = json_encode($result, JSON_UNESCAPED_SLASHES);
+
+			if (is_string($json)) {
+				print $json;
+			}
+
+			return true;
+		}
+
+		return $data;
+	}
+
+	if (is_array($data)) {
+		$action = isset($data['action']) && is_string($data['action']) ? $data['action'] : '';
+		$result = gpu_ecosystem()->handleRemoteAgent($action);
+
+		if ($result !== null) {
+			$data['result'] = $result;
+		}
 	}
 
 	return $data;

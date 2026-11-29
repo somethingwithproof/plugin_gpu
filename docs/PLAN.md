@@ -329,8 +329,9 @@ A MIG-enabled GPU exposes GPU instances and compute instances that can be create
 
 When GPU nodes are in other sites, a Cacti remote data collector near them runs the collector and script server input, following the pattern other collector-aware plugins use. Milestone 3 collects only nodes whose device is on the main poller and counts the rest as remote; the rest of this section is phase 3.
 
-- Plugin configuration tables replicate to remote collectors through the `replicate_out` hook.
-- The collector on each poller handles only nodes whose `poller_id` matches.
+- Plugin configuration tables replicate to remote collectors through the `replicate_out` hook. `plugin_gpu_node` is main-authoritative and replicates with truncation; `plugin_gpu_gpu` and `plugin_gpu_retired` use non-truncating replacement (skipping empty pushes when the remote table already exists) so remote-discovered GPU records and their IDs survive full sync. Any source read failure aborts replication rather than pushing empty tables.
+- Collection on each poller handles only nodes whose `poller_id` matches.
+- Cacti object provisioning (data query attachment, reindex consumption, and graph creation) runs on the main poller for both local and remote-assigned nodes, because shared Cacti objects live on the main database while collection stays scoped to each node's assigned poller.
 - The collector writes the observation cache to the collector's local database, where the script server input reads it. Values reach the main server through the normal poller output path, which handles offline and recovery modes.
 - The main server fetches inventory and health on demand through `remote_agent` actions that take no command, path, or URL.
 

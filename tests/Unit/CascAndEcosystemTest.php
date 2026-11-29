@@ -125,7 +125,27 @@ it('plans deterministic diffs and enforces confirmation hash on apply', function
 	$applied = $casc->apply($desired, $plan['plan_hash']);
 	expect($applied['applied'])->toBeTrue()
 		->and($applied['settings_updated'])->toBe(1)
-		->and($applied['nodes_created'])->toBe(1);
+		->and($applied['nodes_created'])->toBe(1)
+		->and($applied['errors'])->toBe([]);
+
+	// Failed setting or node writes must report applied=false and preserve partial progress.
+	$GLOBALS['__gpu_db_fail'] = ['INSERT INTO plugin_gpu_node'];
+	$partial                  = $casc->apply($desired, $plan['plan_hash']);
+	$GLOBALS['__gpu_db_fail'] = [];
+
+	expect($partial['applied'])->toBeFalse()
+		->and($partial['settings_updated'])->toBe(1)
+		->and($partial['nodes_created'])->toBe(0)
+		->and($partial['errors'])->toHaveCount(1);
+
+	$GLOBALS['__gpu_db_fail'] = ['REPLACE INTO settings'];
+	$failedSetting            = $casc->apply($desired, $plan['plan_hash']);
+	$GLOBALS['__gpu_db_fail'] = [];
+
+	expect($failedSetting['applied'])->toBeFalse()
+		->and($failedSetting['settings_updated'])->toBe(0)
+		->and($failedSetting['nodes_created'])->toBe(1)
+		->and($failedSetting['errors'])->toHaveCount(1);
 });
 
 it('formats operator health report in text and json', function () {
@@ -178,9 +198,12 @@ it('registers read-only View-realm-gated MCP abilities, Doctor checks, CasC prov
 		->and($healthResult['status'])->toBe('ok')
 		->and($healthResult['migInstances'])->toBe(1);
 
-	// Denied user cannot pass permission check.
-	$denied = gpu_test_ecosystem(hasView: false, allowedHosts: []);
-	expect(($denied->abilities()['gpu-list-nodes']['permission'])(99))->toBeFalse();
+	// Denied user cannot pass permission check or execute callbacks directly.
+	$denied = gpu_test_ecosystem(hasView: false, allowedHosts: [101]);
+	expect(($denied->abilities()['gpu-list-nodes']['permission'])(99))->toBeFalse()
+		->and(($denied->abilities()['gpu-list-nodes']['execute'])(99, new stdClass()))->toBe(['nodes' => []])
+		->and(($denied->abilities()['gpu-list-devices']['execute'])(99, new stdClass()))->toBe(['devices' => []])
+		->and(($denied->abilities()['gpu-get-health']['execute'])(99, new stdClass())['nodesTotal'])->toBe(0);
 
 	// Doctor checks (evaluated canonical descriptors).
 	$checks = $eco->doctorChecks();
@@ -207,21 +230,30 @@ it('registers read-only View-realm-gated MCP abilities, Doctor checks, CasC prov
 		->and($cascDesc['schemaVersion'])->toBe('1.0');
 
 	$exported = ($cascDesc['export'])([]);
+	$noOpPlan = ($cascDesc['plan'])($exported['config'], []);
 	expect($exported)->toHaveKeys(['config', 'reference'])
 		->and($exported['config']['plugin'])->toBe('gpu')
 		->and(($cascDesc['validate'])($exported['config']))->toBe([])
 		->and(($cascDesc['validate'])($exported))->toBe([])
 		->and(($cascDesc['validate'])(['plugin' => 'other']))->not->toBeEmpty()
-		->and(($cascDesc['plan'])($exported['config'], []))->toBe([]);
+		->and($noOpPlan['valid'])->toBeTrue()
+		->and($noOpPlan['operations'])->toBe([])
+		->and($noOpPlan['plan_hash'])->toMatch('/^[0-9a-f]{64}$/');
 
 	$planErr = ($cascDesc['plan'])(['plugin' => 'other'], []);
-	expect($planErr[0]['operation'])->toBe('error');
+	expect($planErr['valid'])->toBeFalse()
+		->and($planErr['plan_hash'])->toBe('')
+		->and($planErr['operations'][0]['operation'])->toBe('error');
 
 	$desired = $exported['config'];
 	$desired['settings']['gpu_stale_after'] = 900;
 	$desired['nodes'][]                     = ['host_id' => 103, 'description' => 'gpu-03', 'admin_state' => 'enabled'];
-	expect(count(($cascDesc['plan'])($desired, [])))->toBe(2)
-		->and(($cascDesc['apply'])($desired, 'wrong-hash', [])['ok'])->toBeFalse();
+	$descPlan                               = ($cascDesc['plan'])($desired, []);
+	expect($descPlan['valid'])->toBeTrue()
+		->and($descPlan['operations'])->toHaveCount(2)
+		->and($descPlan['plan_hash'])->toMatch('/^[0-9a-f]{64}$/')
+		->and(($cascDesc['apply'])($desired, 'wrong-hash', [])['ok'])->toBeFalse()
+		->and(($cascDesc['apply'])($desired, $descPlan['plan_hash'], [])['ok'])->toBeTrue();
 
 	$cascRegistrar = new class {
 		/** @var list<array<string, mixed>> */
@@ -291,10 +323,46 @@ it('registers read-only View-realm-gated MCP abilities, Doctor checks, CasC prov
 		->and($mergedResources[1]['collection'])->toBe('gpuNodes')
 		->and($mergedResources[2]['collection'])->toBe('gpuDevices');
 
-	// RealmRepository resolves plugin_realms IDs (+100 offset) for stateless auth.
+	// RealmRepository resolves plugin_realms IDs (+100 offset) and enabled state for stateless auth.
+	$GLOBALS['__gpu_options']['auth_method']        = '1';
 	$GLOBALS['__gpu_db_rows']['FROM plugin_realms'] = [['id' => 21], ['id' => 22]];
-	expect((new Somethingwithproof\Gpu\RealmRepository(false))->viewRealmIds())->toBe([121, 122])
+	$GLOBALS['__gpu_db_rows']['FROM user_auth']     = static fn (string $sql, array $params): array => ($params[0] ?? 0) === 7
+		? [['enabled' => 'on']]
+		: [['enabled' => '']];
+	$GLOBALS['__gpu_user_realms'] = [
+		7 => [121],
+		8 => [121],
+		9 => [999],
+	];
+	$realmRepo = new Somethingwithproof\Gpu\RealmRepository(false);
+	expect($realmRepo->viewRealmIds())->toBe([121, 122])
+		->and($realmRepo->isUserEnabled(7))->toBeTrue()
+		->and($realmRepo->isUserEnabled(8))->toBeFalse()
+		->and($realmRepo->isUserEnabled(0))->toBeFalse()
+		->and(gpu_user_view_allowed(7))->toBeTrue()
+		->and(gpu_user_view_allowed(8))->toBeFalse()
+		->and(gpu_user_view_allowed(9))->toBeFalse()
 		->and(gpu_user_view_allowed(0))->toBeFalse();
+
+	// Scalar remote_agent hook contract: emit JSON and return true for handled actions; passthrough unknown actions.
+	ob_start();
+	$handledHealth = gpu_remote_agent('gpu_health');
+	$healthOut     = (string) ob_get_clean();
+
+	ob_start();
+	$handledInv = gpu_remote_agent('gpu_inventory');
+	$invOut     = (string) ob_get_clean();
+
+	ob_start();
+	$passthrough = gpu_remote_agent('other_plugin_action');
+	$otherOut    = (string) ob_get_clean();
+
+	expect($handledHealth)->toBeTrue()
+		->and(json_decode($healthOut, true, 512, JSON_THROW_ON_ERROR)['plugin'])->toBe('gpu')
+		->and($handledInv)->toBeTrue()
+		->and(json_decode($invOut, true, 512, JSON_THROW_ON_ERROR)['plugin'])->toBe('gpu')
+		->and($passthrough)->toBe('other_plugin_action')
+		->and($otherOut)->toBe('');
 });
 
 it('ships schema/gpu.schema.yaml with strict Config vs State separation and SPDX metadata', function () {

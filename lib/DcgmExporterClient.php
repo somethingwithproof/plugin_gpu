@@ -46,12 +46,12 @@ final class DcgmExporterClient {
 	private readonly int $maxBytes;
 
 	/**
-	 * @param list<string>                                                                   $allowlist      allowed hostnames, IP literals, or host:port entries
-	 * @param int                                                                            $timeoutSeconds bounded request timeout (1..30)
-	 * @param int                                                                            $maxBytes       response size cap in bytes (1024..4194304)
-	 * @param bool                                                                           $allowPlainHttp only allow plain HTTP when explicitly enabled for trusted local networks
-	 * @param ?string                                                                        $caFile         optional CA bundle path for TLS verification
-	 * @param ?\Closure(string, array<string, mixed>, int): array{status: int, body: string, truncated: bool} $transport optional transport for tests
+	 * @param list<string>                                                                                          $allowlist      allowed hostnames, IP literals, CIDR subnets, or host:port entries
+	 * @param int                                                                                                   $timeoutSeconds bounded total scrape timeout (1..30)
+	 * @param int                                                                                                   $maxBytes       response size cap in bytes (1024..4194304)
+	 * @param bool                                                                                                  $allowPlainHttp only allow plain HTTP when explicitly enabled for trusted local networks
+	 * @param ?string                                                                                               $caFile         optional CA bundle path for TLS verification
+	 * @param ?\Closure(string, array<string, mixed>, int): array{status: int, body: string, truncated: bool, content_length?: ?int} $transport optional transport for tests
 	 */
 	public function __construct(
 		array $allowlist,
@@ -207,14 +207,25 @@ final class DcgmExporterClient {
 			throw new CollectionError(ExecutionState::Unreachable, sprintf('DCGM exporter returned HTTP %d', $result['status']));
 		}
 
+		$declaredLength = $result['content_length'] ?? null;
+
+		if (is_int($declaredLength) && strlen($result['body']) < $declaredLength) {
+			throw new CollectionError(
+				ExecutionState::Truncated,
+				sprintf('DCGM exporter response ended early (%d of %d bytes received)', strlen($result['body']), $declaredLength),
+			);
+		}
+
 		return $result['body'];
 	}
 
-		/**
-	 * Is host allowed.
+	/**
+	 * Check whether the normalized host or host:port matches an allowlist entry
+	 * (exact hostname/IP, exact host:port, or IPv4/IPv6 CIDR subnet).
 	 *
-	 * @param string $host
-	 * @param int $port
+	 * @param string $host normalized lowercase host or IP literal
+	 * @param int    $port target TCP port
+	 *
 	 * @return bool
 	 */
 	private function isHostAllowed(string $host, int $port): bool {
@@ -228,34 +239,110 @@ final class DcgmExporterClient {
 			if ($allowed === $host || $allowed === $hostPort) {
 				return true;
 			}
+
+			if (str_contains($allowed, '/') && $this->ipMatchesCidr($host, $allowed)) {
+				return true;
+			}
 		}
 
 		return false;
 	}
 
 	/**
-	 * @param array<string, array<string, mixed>> $options
+	 * Check whether an IPv4 or IPv6 literal belongs to a CIDR subnet.
 	 *
-	 * @return array{status: int, body: string, truncated: bool}
+	 * @param string $host candidate host or IP literal
+	 * @param string $cidr CIDR specification (for example 10.10.0.0/24 or fd00::/64)
+	 *
+	 * @return bool
+	 */
+	private function ipMatchesCidr(string $host, string $cidr): bool {
+		$parts = explode('/', $cidr);
+
+		if (count($parts) !== 2 || $parts[0] === '' || $parts[1] === '' || !ctype_digit($parts[1])) {
+			return false;
+		}
+
+		$hostBin   = @inet_pton($host);
+		$subnetBin = @inet_pton($parts[0]);
+
+		if ($hostBin === false || $subnetBin === false || strlen($hostBin) !== strlen($subnetBin)) {
+			return false;
+		}
+
+		$prefix  = (int) $parts[1];
+		$maxBits = strlen($hostBin) * 8;
+
+		if ($prefix < 0 || $prefix > $maxBits) {
+			return false;
+		}
+
+		$fullBytes = intdiv($prefix, 8);
+		$remBits   = $prefix % 8;
+
+		if ($fullBytes > 0 && substr($hostBin, 0, $fullBytes) !== substr($subnetBin, 0, $fullBytes)) {
+			return false;
+		}
+
+		if ($remBits > 0) {
+			$mask = (0xFF << (8 - $remBits)) & 0xFF;
+
+			if ((ord($hostBin[$fullBytes]) & $mask) !== (ord($subnetBin[$fullBytes]) & $mask)) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Perform a bounded HTTP(S) stream request enforcing one total wall-clock
+	 * deadline across connection setup, response headers, and body reads, and
+	 * validating declared Content-Length completeness.
+	 *
+	 * @param string                              $url     validated normalized endpoint URL
+	 * @param array<string, array<string, mixed>> $options PHP stream context options
+	 *
+	 * @return array{status: int, body: string, truncated: bool, content_length: ?int}
 	 *
 	 * @throws CollectionError
-	 * @param string $url
 	 */
 	private function performStreamRequest(string $url, array $options): array {
-		$context = stream_context_create($options);
-		$stream  = @fopen($url, 'rb', false, $context);
+		$deadline = microtime(true) + (float) $this->timeoutSeconds;
+		$context  = stream_context_create($options);
+		$stream   = @fopen($url, 'rb', false, $context);
 
 		if (!is_resource($stream)) {
+			if (microtime(true) >= $deadline) {
+				throw new CollectionError(ExecutionState::TimedOut, 'DCGM exporter request timed out');
+			}
+
 			throw new CollectionError(ExecutionState::Unreachable, 'Unable to connect to DCGM exporter endpoint');
 		}
 
 		try {
-			stream_set_timeout($stream, $this->timeoutSeconds);
-
 			$body      = '';
 			$remaining = $this->maxBytes + 1;
 
 			while (!feof($stream) && $remaining > 0) {
+				$leftSeconds = $deadline - microtime(true);
+
+				if ($leftSeconds <= 0.0) {
+					throw new CollectionError(ExecutionState::TimedOut, 'DCGM exporter request timed out');
+				}
+
+				$secs  = (int) floor($leftSeconds);
+				$usecs = (int) round(($leftSeconds - $secs) * 1000000.0);
+
+				if ($usecs >= 1000000) {
+					$secs++;
+					$usecs = 0;
+				} elseif ($secs === 0 && $usecs < 1) {
+					$usecs = 1;
+				}
+
+				stream_set_timeout($stream, $secs, $usecs);
+
 				$chunk = fread($stream, min(8192, $remaining));
 
 				if ($chunk === false) {
@@ -265,7 +352,7 @@ final class DcgmExporterClient {
 				if ($chunk === '') {
 					$meta = stream_get_meta_data($stream);
 
-					if ($meta['timed_out']) {
+					if ($meta['timed_out'] || microtime(true) >= $deadline) {
 						throw new CollectionError(ExecutionState::TimedOut, 'DCGM exporter request timed out');
 					}
 
@@ -274,6 +361,10 @@ final class DcgmExporterClient {
 
 				$body      .= $chunk;
 				$remaining -= strlen($chunk);
+
+				if ($remaining > 0 && !feof($stream) && microtime(true) >= $deadline) {
+					throw new CollectionError(ExecutionState::TimedOut, 'DCGM exporter request timed out');
+				}
 			}
 
 			$meta = stream_get_meta_data($stream);
@@ -282,22 +373,72 @@ final class DcgmExporterClient {
 				throw new CollectionError(ExecutionState::TimedOut, 'DCGM exporter request timed out');
 			}
 
-			$status = 0;
-			$wrapperData = $meta['wrapper_data'] ?? [];
+			$status      = 0;
+			$wrapperData = isset($meta['wrapper_data']) && is_array($meta['wrapper_data']) ? $meta['wrapper_data'] : [];
 
-			if (is_array($wrapperData) && isset($wrapperData[0]) && is_string($wrapperData[0]) && preg_match('/^HTTP\/[0-9.]+\s+([0-9]{3})\b/', $wrapperData[0], $m) === 1) {
+			if (isset($wrapperData[0]) && is_string($wrapperData[0]) && preg_match('/^HTTP\/[0-9.]+\s+([0-9]{3})\b/', $wrapperData[0], $m) === 1) {
 				$status = (int) $m[1];
 			}
 
-			$truncated = strlen($body) > $this->maxBytes;
+			$declaredLength = self::parseDeclaredContentLength($wrapperData);
+			$truncated      = strlen($body) > $this->maxBytes;
 
 			return [
-				'status'    => $status,
-				'body'      => $truncated ? substr($body, 0, $this->maxBytes) : $body,
-				'truncated' => $truncated,
+				'status'         => $status,
+				'body'           => $truncated ? substr($body, 0, $this->maxBytes) : $body,
+				'truncated'      => $truncated,
+				'content_length' => $declaredLength,
 			];
 		} finally {
 			fclose($stream);
 		}
+	}
+
+	/**
+	 * Extract the declared HTTP Content-Length header when Transfer-Encoding is
+	 * not chunked, rejecting conflicting or malformed values.
+	 *
+	 * @param array<array-key, mixed> $headers raw stream wrapper response header lines
+	 *
+	 * @return ?int declared byte length, or null when no Content-Length applies
+	 *
+	 * @throws CollectionError
+	 */
+	public static function parseDeclaredContentLength(array $headers): ?int {
+		$chunked = false;
+		$length  = null;
+
+		foreach ($headers as $index => $line) {
+			if ($index === 0 || !is_string($line)) {
+				continue;
+			}
+
+			$colon = strpos($line, ':');
+
+			if ($colon === false) {
+				continue;
+			}
+
+			$name  = strtolower(trim(substr($line, 0, $colon)));
+			$value = trim(substr($line, $colon + 1));
+
+			if ($name === 'transfer-encoding' && stripos($value, 'chunked') !== false) {
+				$chunked = true;
+			} elseif ($name === 'content-length') {
+				if ($value === '' || !ctype_digit($value)) {
+					throw new CollectionError(ExecutionState::InvalidOutput, 'DCGM exporter returned an invalid Content-Length header');
+				}
+
+				$parsed = (int) $value;
+
+				if ($length !== null && $length !== $parsed) {
+					throw new CollectionError(ExecutionState::InvalidOutput, 'DCGM exporter returned conflicting Content-Length headers');
+				}
+
+				$length = $parsed;
+			}
+		}
+
+		return $chunked ? null : $length;
 	}
 }

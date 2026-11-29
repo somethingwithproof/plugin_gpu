@@ -313,12 +313,15 @@ final class CascProvider {
 		}
 
 		$settingsUpdated = 0;
+		$errors          = [];
 
 		foreach ($plan['changes']['settings'] as $name => $change) {
 			$stored = is_bool($change['to']) ? ($change['to'] ? 'on' : '') : (string) $change['to'];
 
 			if ($this->settings->save($name, $stored)) {
 				$settingsUpdated++;
+			} else {
+				$errors[] = sprintf('Failed to save setting "%s"', $name);
 			}
 		}
 
@@ -331,23 +334,27 @@ final class CascProvider {
 			if ($change['action'] === 'create') {
 				if ($this->nodes->save(0, $change['host_id'], $state) > 0) {
 					$nodesCreated++;
+				} else {
+					$errors[] = sprintf('Failed to create GPU node for host %d', $change['host_id']);
 				}
 			} elseif ($change['action'] === 'update') {
 				$existing = $this->nodes->findByHost($change['host_id']);
 
 				if ($existing !== null && $this->nodes->save($existing->id, $existing->hostId, $state) > 0) {
 					$nodesUpdated++;
+				} else {
+					$errors[] = sprintf('Failed to update GPU node for host %d', $change['host_id']);
 				}
 			}
 		}
 
 		return [
-			'applied'          => true,
+			'applied'          => $errors === [],
 			'plan_hash'        => $plan['plan_hash'],
 			'settings_updated' => $settingsUpdated,
 			'nodes_created'    => $nodesCreated,
 			'nodes_updated'    => $nodesUpdated,
-			'errors'           => [],
+			'errors'           => $errors,
 		];
 	}
 
