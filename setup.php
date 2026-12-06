@@ -298,7 +298,7 @@ function plugin_gpu_upgrade(bool $grant = false): bool {
 		return false;
 	}
 
-	$schema->recordPluginVersion($info['version'], $info['author'], $info['homepage']);
+	$schema->recordPluginVersion($info['version'] ?? '', $info['author'] ?? '', $info['homepage'] ?? '');
 
 	return true;
 }
