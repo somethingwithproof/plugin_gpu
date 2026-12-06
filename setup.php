@@ -280,7 +280,7 @@ function plugin_gpu_upgrade(bool $grant = false): bool {
 	$info   = plugin_gpu_version();
 	$schema = new \Somethingwithproof\Gpu\Schema(false);
 
-	if ($schema->isCurrent() && $schema->recordedPluginVersion() === $info['version'] && $schema->hooksRegistered() && gpu_templates()->installed()) {
+	if ($schema->isCurrent() && $schema->recordedPluginVersion() === ($info['version'] ?? '') && $schema->hooksRegistered() && gpu_templates()->installed()) {
 		return true;
 	}
 

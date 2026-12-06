@@ -125,7 +125,7 @@ switch ($gpu_action) {
 
 		if ($gpu_errors !== array()) {
 			top_header();
-			$gpu_page->renderEdit($gpu_node, $gpu_host, $gpu_enabled, $gpu_errors);
+			$gpu_page->renderEdit($gpu_node, $gpu_host, $gpu_enabled, $gpu_errors, $gpu_can_create);
 			bottom_footer();
 			exit;
 		}
@@ -267,7 +267,7 @@ switch ($gpu_action) {
 			$gpu_by_id[$gpu_export_node->id] = $gpu_export_node;
 		}
 
-		print \Somethingwithproof\Gpu\InventoryExport::json($gpu_export, $gpu_access->visibleGpus($gpu_gpus->all(), $gpu_by_id), $gpu_info['version'], $gpu_clock->now());
+		print \Somethingwithproof\Gpu\InventoryExport::json($gpu_export, $gpu_access->visibleGpus($gpu_gpus->all(), $gpu_by_id), $gpu_info['version'] ?? '', $gpu_clock->now());
 		exit;
 	case 'edit':
 		$gpu_id   = (int) get_filter_request_var('id');
