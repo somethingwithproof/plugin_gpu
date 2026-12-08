@@ -103,7 +103,9 @@ final class Freshness {
 		}
 
 		if (floor($value) === $value && abs($value) < 1e15) {
-			return sprintf('%.0f', $value);
+			$text = sprintf('%.0f', $value);
+
+			return $text === '-0' ? '0' : $text;
 		}
 
 		$text = rtrim(rtrim(sprintf('%.6F', $value), '0'), '.');

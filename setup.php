@@ -280,7 +280,9 @@ function plugin_gpu_upgrade(bool $grant = false): bool {
 	$info   = plugin_gpu_version();
 	$schema = new \Somethingwithproof\Gpu\Schema(false);
 
-	if ($schema->isCurrent() && $schema->recordedPluginVersion() === $info['version'] && $schema->hooksRegistered() && gpu_templates()->installed()) {
+	$metadataComplete = ($info['version'] ?? '') !== '' && ($info['author'] ?? '') !== '' && ($info['homepage'] ?? '') !== '';
+
+	if ($metadataComplete && $schema->isCurrent() && $schema->recordedPluginVersion() === $info['version'] && $schema->hooksRegistered() && gpu_templates()->installed()) {
 		return true;
 	}
 
@@ -295,6 +297,11 @@ function plugin_gpu_upgrade(bool $grant = false): bool {
 	// The version is recorded only once the templates are in place, so a
 	// failed import is retried by the next repair.
 	if (!gpu_templates()->install()) {
+		return false;
+	}
+
+	// Keep the recorded metadata intact so a repaired INFO file can finish the upgrade.
+	if (!$metadataComplete) {
 		return false;
 	}
 
