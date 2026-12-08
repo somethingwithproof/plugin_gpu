@@ -106,3 +106,12 @@ describe('Row::bool', function () {
 		'garbage' => ['enabled', false],
 	]);
 });
+
+describe('Freshness::format', function () {
+	it('never formats negative zero as -0', function () {
+		expect(\Somethingwithproof\Gpu\Freshness::format(-0.0))->toBe('0')
+			->and(\Somethingwithproof\Gpu\Freshness::format(0.0))->toBe('0')
+			->and(\Somethingwithproof\Gpu\Freshness::format(-0.00000001))->toBe('0')
+			->and(\Somethingwithproof\Gpu\Freshness::format(-1.5))->toBe('-1.5');
+	});
+});
