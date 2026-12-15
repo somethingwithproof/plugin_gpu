@@ -299,3 +299,32 @@ it('reports AMD fan speed as a percentage only when known', function (array $fan
 	'above maximum'  => [['speed' => 256, 'max' => 255], null],
 	'unavailable'    => [['usage' => 'N/A', 'speed' => 128, 'max' => 255], null],
 ]);
+
+it('uses the unit of the selected AMD PCIe bandwidth field', function (array $pcie, ?float $tx, ?float $rx) {
+	$list = amd_extend_output([['gpu' => 0, 'bdf' => '0000:0c:00.0', 'uuid' => AMD_UUID_0]]);
+	$metrics = amd_extend_output([['gpu' => 0, 'pcie' => $pcie]]);
+
+	$reading = (new AmdSmiParser())->parseExtend($list, $metrics, 1800000950)->readings[0];
+	expect($reading->vendorExtensions['pcie_tx_bytes'])->toBe($tx)
+		->and($reading->vendorExtensions['pcie_rx_bytes'])->toBe($rx);
+})->with([
+	'null aliases' => [[
+		'tx_bytes'                   => null,
+		'bandwidth_rx'               => null,
+		'current_bandwidth_sent'     => 128,
+		'current_bandwidth_received' => 64,
+	], 128.0 * MetricModel::MIB, 64.0 * MetricModel::MIB],
+	'unavailable aliases' => [[
+		'tx'                         => 'N/A',
+		'rx_bytes'                   => ['value' => 'N/A', 'unit' => 'B'],
+		'current_bandwidth_sent'     => ['value' => 3, 'unit' => 'Mb/s'],
+		'current_bandwidth_received' => ['value' => 1024, 'unit' => 'KiB/s'],
+	], 3.0 * MetricModel::MIB, 1.0 * MetricModel::MIB],
+	'valid byte counts take priority' => [[
+		'tx_bytes'                   => 0,
+		'rx'                         => 32,
+		'current_bandwidth_sent'     => 128,
+		'current_bandwidth_received' => 64,
+	], 0.0, 32.0],
+	'all unavailable' => [['tx' => 'N/A', 'current_bandwidth_received' => null], null, null],
+]);

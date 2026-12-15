@@ -505,43 +505,7 @@ final class AmdSmiParser {
 
 		$pcie = $this->subArray($entry, 'pcie');
 
-		if (
-			array_key_exists('tx', $pcie)
-			|| array_key_exists('tx_bytes', $pcie)
-			|| array_key_exists('bandwidth_tx', $pcie)
-			|| array_key_exists('current_bandwidth_sent', $pcie)
-		) {
-			$rawTx = $pcie['tx_bytes']
-				?? $pcie['tx']
-				?? $pcie['bandwidth_tx']
-				?? $pcie['current_bandwidth_sent']
-				?? null;
-			$txDefaultUnit = (
-				!array_key_exists('tx_bytes', $pcie)
-				&& !array_key_exists('tx', $pcie)
-				&& !array_key_exists('bandwidth_tx', $pcie)
-			) ? 'mb/s' : 'b';
-			$out[ExtendedGpuTelemetry::KEY_PCIE_TX_BYTES] = $this->unwrapThroughputBytes($rawTx, $txDefaultUnit);
-		}
-
-		if (
-			array_key_exists('rx', $pcie)
-			|| array_key_exists('rx_bytes', $pcie)
-			|| array_key_exists('bandwidth_rx', $pcie)
-			|| array_key_exists('current_bandwidth_received', $pcie)
-		) {
-			$rawRx = $pcie['rx_bytes']
-				?? $pcie['rx']
-				?? $pcie['bandwidth_rx']
-				?? $pcie['current_bandwidth_received']
-				?? null;
-			$rxDefaultUnit = (
-				!array_key_exists('rx_bytes', $pcie)
-				&& !array_key_exists('rx', $pcie)
-				&& !array_key_exists('bandwidth_rx', $pcie)
-			) ? 'mb/s' : 'b';
-			$out[ExtendedGpuTelemetry::KEY_PCIE_RX_BYTES] = $this->unwrapThroughputBytes($rawRx, $rxDefaultUnit);
-		}
+		$out += $this->extractPcieBandwidth($pcie);
 
 		if (array_key_exists('replay_count', $pcie)) {
 			$out[ExtendedGpuTelemetry::KEY_PCIE_REPLAY_ERRORS] = $this->unwrapNumber($pcie['replay_count']);
@@ -802,6 +766,48 @@ final class AmdSmiParser {
 			'gb', 'gib'          => $value * MetricModel::MIB * 1024.0,
 			default              => $value * MetricModel::MIB,
 		};
+	}
+
+	/**
+	 * Keep each PCIe alias paired with its default unit. An unavailable
+	 * alias must not change the scale of the next reading.
+	 *
+	 * @param array<array-key, mixed> $pcie AMD PCIe metrics
+	 *
+	 * @return array<string, ?float>
+	 */
+	private function extractPcieBandwidth(array $pcie): array {
+		$fields = [
+			ExtendedGpuTelemetry::KEY_PCIE_TX_BYTES => [
+				'tx_bytes'               => 'b',
+				'tx'                     => 'b',
+				'bandwidth_tx'           => 'b',
+				'current_bandwidth_sent' => 'mb/s',
+			],
+			ExtendedGpuTelemetry::KEY_PCIE_RX_BYTES => [
+				'rx_bytes'                   => 'b',
+				'rx'                         => 'b',
+				'bandwidth_rx'               => 'b',
+				'current_bandwidth_received' => 'mb/s',
+			],
+		];
+		$out = [];
+
+		foreach ($fields as $key => $aliases) {
+			foreach ($aliases as $alias => $unit) {
+				if (!array_key_exists($alias, $pcie)) {
+					continue;
+				}
+
+				$out[$key] = $this->unwrapThroughputBytes($pcie[$alias], $unit);
+
+				if ($out[$key] !== null) {
+					break;
+				}
+			}
+		}
+
+		return $out;
 	}
 
 	/**
