@@ -150,6 +150,22 @@ it('leaves ASIC-unsupported fields as unknown on older MI250 generations', funct
 		->and($reading->values['thr_sw_power_cap'])->toBeNull();
 });
 
+it('ignores numeric ECC totals when amd-smi explicitly reports ECC disabled', function () {
+	$list    = json_encode([['gpu' => 0, 'uuid' => AMD_UUID_0, 'bdf' => '0000:0c:00.0']], JSON_THROW_ON_ERROR);
+	$metrics = json_encode([[
+		'gpu'   => 0,
+		'usage' => ['gfx_activity' => 37],
+		'ecc'   => ['enabled' => false, 'total_correctable_count' => 0, 'total_uncorrectable_count' => 7],
+	]], JSON_THROW_ON_ERROR);
+
+	$reading = (new AmdSmiParser())->parseJson($list, $metrics, 1800000600)->readings[0];
+
+	expect($reading->eccMode)->toBe('disabled')
+		->and($reading->values['ecc_corr'])->toBeNull()
+		->and($reading->values['ecc_uncorr'])->toBeNull()
+		->and($reading->values['util_gpu'])->toBe(37.0);
+});
+
 it('rejects identity mismatch between amd-smi list and metric invocations', function () {
 	$listJson = json_encode([
 		['gpu' => 0, 'bdf' => '0000:0c:00.0', 'uuid' => AMD_UUID_0],
