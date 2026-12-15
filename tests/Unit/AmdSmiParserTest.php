@@ -20,6 +20,7 @@
 use Somethingwithproof\Gpu\AdminState;
 use Somethingwithproof\Gpu\AmdSmiParser;
 use Somethingwithproof\Gpu\CollectionError;
+use Somethingwithproof\Gpu\ExtendOutput;
 use Somethingwithproof\Gpu\GpuReport;
 use Somethingwithproof\Gpu\GpuSnapshot;
 use Somethingwithproof\Gpu\IdentityReconciler;
@@ -231,3 +232,54 @@ it('matches AMD metric rows by normalized BDF when UUID is absent and rejects am
 	expect(fn () => (new AmdSmiParser())->parseJson($ambiguousList, $metricAmbiguous, 1800000950))
 		->toThrow(CollectionError::class, 'ambiguous');
 });
+
+function amd_extend_output(array $rows): ExtendOutput {
+	$lines = explode("\n", json_encode($rows, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));
+
+	return new ExtendOutput(0, count($lines), $lines);
+}
+
+it('refuses an ambiguous AMD GPU index but still matches an explicit UUID', function (string $index) {
+	$list = amd_extend_output([
+		['gpu' => 0, 'bdf' => '0000:0c:00.0', 'uuid' => AMD_UUID_0],
+		['gpu' => $index, 'bdf' => '0000:0d:00.0', 'uuid' => AMD_UUID_1],
+	]);
+	$metric = ['gpu' => 0, 'usage' => ['gfx_activity' => 61]];
+	$parser = new AmdSmiParser();
+
+	expect(fn () => $parser->parseExtend($list, amd_extend_output([$metric]), 1800000950))
+		->toThrow(CollectionError::class, 'ambiguous');
+
+	$metric['uuid'] = AMD_UUID_0;
+	$reading = $parser->parseExtend($list, amd_extend_output([$metric]), 1800000950)->readings[0];
+	expect($reading->report->uuid)->toBe(AMD_UUID_0)
+		->and($reading->values['util_gpu'])->toBe(61.0);
+})->with(['0', '00']);
+
+it('keeps accumulated PPT ticks separate from the current power cap status', function (string $ticks) {
+	$list = amd_extend_output([['gpu' => 0, 'bdf' => '0000:0c:00.0', 'uuid' => AMD_UUID_0]]);
+	$metrics = amd_extend_output([[
+		'gpu'      => 0,
+		'throttle' => ['ppt_accumulated' => ['value' => $ticks, 'unit' => 'ticks']],
+	]]);
+
+	$reading = (new AmdSmiParser())->parseExtend($list, $metrics, 1800000950)->readings[0];
+	expect($reading->values['thr_sw_power_cap'])->toBeNull()
+		->and($reading->vendorExtensions['ppt_accumulated'])->toBe((float) $ticks);
+})->with(['0', '1']);
+
+it('reports AMD fan speed as a percentage only when known', function (array $fan, ?float $expected) {
+	$list = amd_extend_output([['gpu' => 0, 'bdf' => '0000:0c:00.0', 'uuid' => AMD_UUID_0]]);
+	$metrics = amd_extend_output([['gpu' => 0, 'fan' => $fan]]);
+
+	$reading = (new AmdSmiParser())->parseExtend($list, $metrics, 1800000950)->readings[0];
+	expect($reading->extendedTelemetry()->fanSpeedPct)->toBe($expected);
+})->with([
+	'reported usage' => [['usage' => ['value' => 48.5, 'unit' => '%'], 'speed' => 128, 'max' => 255], 48.5],
+	'raw scale'      => [['speed' => 128, 'max' => 255], 50.2],
+	'stopped fan'    => [['speed' => 0, 'max' => 255], 0.0],
+	'unknown scale'  => [['speed' => 64], null],
+	'zero maximum'   => [['speed' => 64, 'max' => 0], null],
+	'above maximum'  => [['speed' => 256, 'max' => 255], null],
+	'unavailable'    => [['usage' => 'N/A', 'speed' => 128, 'max' => 255], null],
+]);

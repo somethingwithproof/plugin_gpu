@@ -84,7 +84,7 @@ final class AmdSmiParser {
 		$identityByBdf = [];
 		/** @var array<string, true> $ambiguousBdfs */
 		$ambiguousBdfs = [];
-		/** @var array<int|string, array<array-key, mixed>> $identityByGpu */
+		/** @var array<int|string, array<array-key, mixed>|null> $identityByGpu */
 		$identityByGpu = [];
 
 		foreach ($listData as $index => $entry) {
@@ -114,11 +114,11 @@ final class AmdSmiParser {
 				$identityByBdf[$normBdf] = $entry;
 			}
 
-			if (
-				isset($entry['gpu'])
-				&& (is_int($entry['gpu']) || (is_string($entry['gpu']) && ctype_digit($entry['gpu'])))
-			) {
-				$identityByGpu[(string) $entry['gpu']] = $entry;
+			$gpu = $this->gpuOrdinal($entry['gpu'] ?? null);
+
+			if ($gpu !== null) {
+				// Keep a repeated index ambiguous even if a third GPU reports it.
+				$identityByGpu[$gpu] = array_key_exists($gpu, $identityByGpu) ? null : $entry;
 			}
 		}
 
@@ -262,13 +262,13 @@ final class AmdSmiParser {
 	 * any BDF or UUID mismatch (REQ-AMD-002).
 	 *
 	 * Lookup priority: canonical UUID, then unambiguous normalized BDF, then
-	 * GPU ordinal index. A contradicting UUID or BDF is always rejected.
+	 * unique GPU ordinal index. A contradicting UUID or BDF is always rejected.
 	 *
 	 * @param array<array-key, mixed>                    $entry         metric record
 	 * @param array<string, array<array-key, mixed>>     $identityByKey canonical UUID => list entry
 	 * @param array<string, array<array-key, mixed>>     $identityByBdf normalized BDF => unique list entry
 	 * @param array<string, true>                        $ambiguousBdfs BDFs shared by multiple list entries
-	 * @param array<int|string, array<array-key, mixed>> $identityByGpu GPU index => list entry
+	 * @param array<int|string, array<array-key, mixed>|null> $identityByGpu GPU index => list entry, null if ambiguous
 	 * @param int                                        $position      1-based entry index for errors
 	 *
 	 * @return array<array-key, mixed>
@@ -315,16 +315,14 @@ final class AmdSmiParser {
 					1,
 				);
 			}
-		} elseif (
-			isset($entry['gpu'])
-			&& (is_int($entry['gpu']) || (is_string($entry['gpu']) && ctype_digit($entry['gpu'])))
-		) {
-			$matched = $identityByGpu[(string) $entry['gpu']] ?? null;
+		} elseif (($gpu = $this->gpuOrdinal($entry['gpu'] ?? null)) !== null) {
+			$matched = $identityByGpu[$gpu] ?? null;
 
 			if ($matched === null) {
+				$reason = array_key_exists($gpu, $identityByGpu) ? 'is ambiguous in' : 'does not match';
 				throw new CollectionError(
 					ExecutionState::InvalidOutput,
-					sprintf('AMD metric entry %d GPU index does not match amd-smi list', $position),
+					sprintf('AMD metric entry %d GPU index %s amd-smi list', $position, $reason),
 					1,
 				);
 			}
@@ -347,6 +345,21 @@ final class AmdSmiParser {
 		}
 
 		return $matched;
+	}
+
+	/**
+	 * Normalize numeric GPU indexes without overflowing on long digit strings.
+	 *
+	 * @param mixed $gpu ordinal from the list or metric payload
+	 *
+	 * @return ?string
+	 */
+	private function gpuOrdinal(mixed $gpu): ?string {
+		if (!is_int($gpu) && !(is_string($gpu) && ctype_digit($gpu))) {
+			return null;
+		}
+
+		return ltrim((string) $gpu, '0') ?: '0';
 	}
 
 	/**
@@ -403,7 +416,7 @@ final class AmdSmiParser {
 		$gfxClock = $this->extractClockMhz($clock, ['gfx_0', 'gfx', 'sclk']);
 		$memClock = $this->extractClockMhz($clock, ['mem_0', 'mem', 'mclk']);
 
-		$pptViolation = $this->extractViolationFlag($throttle, ['ppt_violation_status', 'ppt_accumulated']);
+		$pptViolation = $this->extractViolationFlag($throttle, ['ppt_violation_status']);
 		$swThermFlag  = $this->extractViolationFlag($throttle, ['socket_thermal_violation_status']);
 		$hwThermFlag  = $this->maxFlag(
 			$this->extractViolationFlag($throttle, ['hbm_thermal_violation_status']),
@@ -473,8 +486,16 @@ final class AmdSmiParser {
 
 		$fan = $this->subArray($entry, 'fan');
 
-		if (array_key_exists('usage', $fan) || array_key_exists('speed', $fan)) {
-			$out[ExtendedGpuTelemetry::KEY_FAN_SPEED_PCT] = $this->unwrapNumber($fan['usage'] ?? $fan['speed'] ?? null);
+		if (array_key_exists('usage', $fan)) {
+			$out[ExtendedGpuTelemetry::KEY_FAN_SPEED_PCT] = $this->unwrapNumber($fan['usage']);
+		} elseif (array_key_exists('speed', $fan)) {
+			// amd-smi reports speed on a device-specific scale and rounds usage to two decimals.
+			$speed = $this->unwrapNumber($fan['speed']);
+			$max   = $this->unwrapNumber($fan['max'] ?? null);
+			$out[ExtendedGpuTelemetry::KEY_FAN_SPEED_PCT] =
+				$speed !== null && $max !== null && $max > 0 && $speed >= 0 && $speed <= $max
+					? round($speed / $max * 100, 2)
+					: null;
 		}
 
 		$pcie = $this->subArray($entry, 'pcie');
@@ -661,10 +682,6 @@ final class AmdSmiParser {
 			}
 
 			if (is_int($raw) || is_float($raw)) {
-				if (str_ends_with($key, '_accumulated')) {
-					return null;
-				}
-
 				return $raw > 0 ? 1.0 : 0.0;
 			}
 

@@ -25,6 +25,10 @@ Phase 1 (NVIDIA through SNMP extend), first version 0.1.0. Not yet run on GPU ha
 - *Remove the plugin's Cacti objects on uninstall* (default off): uninstall then removes the plugin's templates that nothing outside it uses, and its data query XML if unchanged. It never deletes RRD files, devices, graphs, or data sources.
 - Operator, alerting, backup, performance, and security review documentation.
 
+### Fixed
+
+- The AMD parser rejects readings that identify a GPU only by a shared index. It keeps accumulated throttle ticks separate from the current power cap status and converts raw fan speed to a percentage only when the maximum is known (#57).
+
 ### Upgrade notes
 
 - Schema version 3 adds the observation columns `ecc_corr_new`, `ecc_uncorr_new`, `retired_sbe`, `retired_dbe`, and `ecc_mode`. The upgrade runs when a signed-in user opens the Plugins page or a GPU page.
