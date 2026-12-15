@@ -410,6 +410,11 @@ final class AmdSmiParser {
 		$ecc      = $this->subArray($entry, 'ecc');
 		$throttle = $this->subArray($entry, 'throttle');
 
+		// A numeric placeholder must not override an explicit disabled flag.
+		if (($ecc['enabled'] ?? null) === false) {
+			$ecc = [];
+		}
+
 		$edgeTemp     = $this->unwrapNumber($temp['edge'] ?? null);
 		$junctionTemp = $this->unwrapNumber($temp['hotspot'] ?? $temp['junction'] ?? null);
 

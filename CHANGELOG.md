@@ -27,6 +27,7 @@ Phase 1 (NVIDIA through SNMP extend), first version 0.1.0. Not yet run on GPU ha
 
 ### Fixed
 
+- Disabled or unsupported ECC now yields unknown values for error counts and retired pages, even when the tool reports numbers. The AMD parser also honors an explicit disabled flag (#45, #57).
 - The AMD parser rejects readings that identify a GPU only by a shared index. It keeps accumulated throttle ticks separate from the current power cap status and converts raw fan speed to a percentage only when the maximum is known (#57).
 
 ### Upgrade notes

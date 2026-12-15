@@ -112,9 +112,18 @@ final class NvidiaSmiParser {
 					: Metric::scale($this->number($raw), $scale);
 			}
 
+			$eccMode = EccMode::fromNvidia($values[$position[MetricModel::ECC_MODE_FIELD]]);
+
+			// Unavailable counters must not establish a baseline for the next ECC delta.
+			if ($eccMode === EccMode::Disabled || $eccMode === EccMode::Unavailable) {
+				foreach (['ecc_corr', 'ecc_uncorr', 'retired_pending', 'retired_sbe', 'retired_dbe'] as $field) {
+					$read[$field] = null;
+				}
+			}
+
 			$version    = $version === '' ? $report->driverVersion : $version;
 			$reports[]  = $report;
-			$readings[] = new Reading($report, $observed, $read, $mask, EccMode::fromNvidia($values[$position[MetricModel::ECC_MODE_FIELD]])->value);
+			$readings[] = new Reading($report, $observed, $read, $mask, $eccMode->value);
 		}
 
 		try {

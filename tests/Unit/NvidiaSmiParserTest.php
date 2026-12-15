@@ -379,6 +379,28 @@ it('falls back to cacti_snmp_get() when Cacti cannot make an SNMP session', func
 	'an SNMPv3 protocol refused' => [new \ValueError('Authentication protocol must be "SHA" or "MD5"')],
 ]);
 
+it('ignores numeric ECC and retired-page fields when the GPU reports ECC off or unsupported', function (string $mode, string $expected) {
+	$fields = array_combine(MetricModel::nvidiaFields(), explode(', ', smi_lines('r580-8gpu.metrics')[0]));
+	$fields[MetricModel::ECC_MODE_FIELD]              = $mode;
+	$fields['ecc.errors.uncorrected.volatile.total'] = '7';
+	$fields['retired_pages.pending']                  = 'Yes';
+
+	$metrics = smi_out([implode(', ', $fields)]);
+	$names   = smi_out([smi_lines('r580-8gpu.names')[0]]);
+	$reading = (new NvidiaSmiParser())->parse($metrics, $names)->readings[0];
+
+	expect($reading->eccMode)->toBe($expected)
+		->and($reading->values['ecc_corr'])->toBeNull()
+		->and($reading->values['ecc_uncorr'])->toBeNull()
+		->and($reading->values['retired_pending'])->toBeNull()
+		->and($reading->values['retired_sbe'])->toBeNull()
+		->and($reading->values['retired_dbe'])->toBeNull()
+		->and($reading->values['util_gpu'])->toBe(30.0);
+})->with([
+	['Disabled', 'disabled'],
+	['[Not Supported]', 'unavailable'],
+]);
+
 it('reads retired pages and the ECC mode, and a GPU without ECC as unknown', function () {
 	$with    = smi_parse('r580-8gpu')->readings[0];
 	$without = smi_parse('r595-1gpu')->readings[0];
