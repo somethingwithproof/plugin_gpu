@@ -185,6 +185,21 @@ jobs:
       working-directory: cacti/plugins/gpu
       run: sh locales/build_gettext.sh --check
 
+    - name: Check the installable GPU archive
+      if: matrix.php == '8.2' && matrix.cacti == 'release/1.2.31'
+      working-directory: cacti/plugins/gpu
+      shell: bash
+      run: |
+        stage=$(mktemp -d "$RUNNER_TEMP/gpu.XXXXXXXX")
+        git archive --prefix=gpu/ HEAD | tar -xf - -C "$stage"
+        package="$stage/gpu"
+        test ! -e "$package/tests"
+        test ! -e "$package/locales/build_gettext.sh"
+        for file in INFO setup.php poller_gpu.php ss_gpu.php templates/gpu_templates.xml \
+          resource/script_server/plugin_gpu.xml locales/po/cacti.pot locales/po/*.po locales/LC_MESSAGES/*.mo; do
+          cmp "$file" "$package/$file"
+        done
+
     - name: Run Cacti poller
       working-directory: cacti
       run: |
