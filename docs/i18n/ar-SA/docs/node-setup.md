@@ -1,4 +1,4 @@
-<!-- Source: docs/node-setup.md; SHA256: 3babf869a8665fbf304f5b8f079391435900cf50ab354addb85d287dd9dacdbc -->
+<!-- Source: docs/node-setup.md; SHA256: 122d5419815bbab93269e2e7e6e3467747441b066e283a776e10050b03d5d198 -->
 
 <a id="setting-up-a-gpu-node"></a>
 # إعداد عقدة GPU
@@ -45,7 +45,7 @@ extend -cacheTime 30 cacti_gpu_legacy /usr/bin/env -i TZ=UTC /usr/bin/timeout -k
 <a id="run-snmpd-as-an-unprivileged-user"></a>
 ## تشغيل snmpd كمستخدم بلا امتيازات
 
-يعمل أمر `extend` بهوية المستخدم الذي يشغّل `snmpd`، وهو root ما لم يُضبط `agentuser` أو `-u`. لا تتطلب الحقول أعلاه امتيازات ([research/privileges.md](../../../research/privileges.md)). شغّل الوكيل بحساب غير ذي امتيازات:
+يعمل أمر `extend` بحساب `snmpd`. استخدم حسابًا بلا امتيازات (`agentuser` أو `-u`). ما زال التحقق على العتاد الفعلي مطلوبًا ([research/privileges.md](../../../research/privileges.md)). تأكّد من أن الحساب يستطيع تنفيذ الاستعلامين على العقدة. يمكن استخدام الإعداد التالي للوكيل على Debian.
 
 ```
 agentuser Debian-snmp
@@ -75,7 +75,7 @@ rouser -s usm cactigpu priv -V cactigpu
 2. في **وحدة التحكم > الإدارة > عقد GPU**، أضف عقدة للجهاز. يضيف حفظ العقدة استعلام بيانات GPU إلى الجهاز.
 3. يعمل المجمّع في نهاية كل دورة استطلاع. تصبح كل GPU يجدها فهرسًا لاستعلام بيانات GPU، وينشئ الملحق رسوم GPU لها.
 
-لا تُجمع بعد بيانات العقد الموجودة على مجمّعات بيانات بعيدة؛ فالمجمّعات البعيدة ضمن المرحلة 3.
+يجمع المستطلع المعيّن للجهاز في Cacti قراءات العقدة. بالنسبة إلى العقد البعيدة، تحقّق من إمكانية الوصول عبر SNMP من المجمّع البعيد. يتولى المستطلع الرئيسي إعادة الفهرسة وإنشاء الرسوم البيانية للأجهزة المحلية والبعيدة. استخدم HTTPS وشبكة مقيّدة بين المستطلعات.
 
 <a id="an-snmp-port-other-than-161-on-cacti-12x"></a>
 ### منفذ SNMP غير 161 على Cacti 1.2.x

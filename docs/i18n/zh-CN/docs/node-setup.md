@@ -1,4 +1,4 @@
-<!-- Source: docs/node-setup.md; SHA256: 3babf869a8665fbf304f5b8f079391435900cf50ab354addb85d287dd9dacdbc -->
+<!-- Source: docs/node-setup.md; SHA256: 122d5419815bbab93269e2e7e6e3467747441b066e283a776e10050b03d5d198 -->
 
 <a id="setting-up-a-gpu-node"></a>
 # 设置 GPU 节点
@@ -45,7 +45,7 @@ extend -cacheTime 30 cacti_gpu_legacy /usr/bin/env -i TZ=UTC /usr/bin/timeout -k
 <a id="run-snmpd-as-an-unprivileged-user"></a>
 ## 以非特权用户运行 snmpd
 
-`extend` 命令以运行 `snmpd` 的用户身份运行；若未设置 `agentuser` 或 `-u`，则为 root。以上字段无须特权（[research/privileges.md](../../../research/privileges.md)）。请以非特权账户运行代理：
+`extend` 命令以 `snmpd` 账户的身份运行。请使用非特权账户（`agentuser` 或 `-u`）。实际硬件验证尚未完成（[research/privileges.md](../../../research/privileges.md)）。请确认该账户能在节点上执行这两项查询。在 Debian 上，代理可使用以下设置。
 
 ```
 agentuser Debian-snmp
@@ -75,7 +75,7 @@ SNMP v1 和 v2c 也可使用，但 community 和所有数据均以明文传输�
 2. 在 **Console > Management > GPU Nodes** 为设备添加节点。保存时会添加 GPU 数据查询。
 3. 采集器在每个轮询周期末尾运行。发现的每个 GPU 都成为 GPU 数据查询索引，插件为其创建图表。
 
-暂不采集远程数据采集器上的节点；远程采集器属于阶段 3。
+分配给 Cacti 设备的轮询器负责采集该节点的读数。对于远程节点，请从相应的远程采集器检查 SNMP 访问。主轮询器负责为本地和远程设备重建索引并创建图表。轮询器之间应通过受限网络使用 HTTPS 通信。
 
 <a id="an-snmp-port-other-than-161-on-cacti-12x"></a>
 ### Cacti 1.2.x 上使用非 161 SNMP 端口

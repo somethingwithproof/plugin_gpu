@@ -1,4 +1,4 @@
-<!-- Source: docs/node-setup.md; SHA256: 3babf869a8665fbf304f5b8f079391435900cf50ab354addb85d287dd9dacdbc -->
+<!-- Source: docs/node-setup.md; SHA256: 122d5419815bbab93269e2e7e6e3467747441b066e283a776e10050b03d5d198 -->
 
 <a id="setting-up-a-gpu-node"></a>
 # Configurar un nodo GPU
@@ -45,7 +45,7 @@ extend -cacheTime 30 cacti_gpu_legacy /usr/bin/env -i TZ=UTC /usr/bin/timeout -k
 <a id="run-snmpd-as-an-unprivileged-user"></a>
 ## Ejecutar snmpd sin privilegios
 
-Un comando `extend` usa el usuario de `snmpd`, que es root si no se establece `agentuser` o `-u`. Los campos anteriores no necesitan privilegios ([research/privileges.md](../../../research/privileges.md)). Ejecute el agente con una cuenta sin privilegios:
+Los comandos `extend` se ejecutan con la cuenta de `snmpd`. Utilice una cuenta sin privilegios (`agentuser` o `-u`). Falta validar el acceso en hardware real ([research/privileges.md](../../../research/privileges.md)). Compruebe que la cuenta puede ejecutar ambas consultas en su nodo. En Debian puede usar el siguiente ajuste para el agente.
 
 ```
 agentuser Debian-snmp
@@ -75,7 +75,7 @@ SNMP v1 y v2c también funcionan, pero transmiten la comunidad y todos los valor
 2. En **Console > Management > GPU Nodes**, agregue un nodo para el dispositivo. Al guardar se agrega la consulta GPU.
 3. El recopilador se ejecuta al final de cada ciclo de sondeo. Cada GPU encontrada se convierte en un índice de la consulta y el complemento crea sus gráficos.
 
-Los nodos en recopiladores remotos todavía no se recopilan; corresponden a la fase 3.
+El sondeador asignado al dispositivo en Cacti obtiene las lecturas del nodo. Para los nodos remotos, compruebe el acceso SNMP desde el recolector remoto. El sondeador principal se encarga de la reindexación y crea los gráficos tanto de los dispositivos locales como de los remotos. Utilice HTTPS y una red restringida entre sondeadores.
 
 <a id="an-snmp-port-other-than-161-on-cacti-12x"></a>
 ### Un puerto SNMP distinto de 161 en Cacti 1.2.x

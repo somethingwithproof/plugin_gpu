@@ -1,4 +1,4 @@
-<!-- Source: docs/metrics.md; SHA256: ac39be2b6a6821343643ce61fbcc42614f82f48864d5c0e365eafc929f4452d4 -->
+<!-- Source: docs/metrics.md; SHA256: 373b4747c4b18d968865bffab86828b518c3d50c15ff4b6de6e8b9b96f9ca452 -->
 
 <a id="gpu-metric-model"></a>
 # Modelo de métricas de GPU
@@ -38,7 +38,7 @@ El hito 3 implementa la columna nvidia-smi. Las columnas DCGM y AMD registran la
 <a id="rules"></a>
 ## Reglas
 
-- Un valor ausente, no compatible u obsoleto se guarda y muestra como `U`, nunca como 0 (REQ-METRIC-004). Los marcadores de nvidia-smi como `N/A`, `[N/A]` y `[Not Supported]`, y cualquier otro texto en una columna numérica, son desconocidos.
+- Cacti recibe `U` si falta un valor, no se admite o está obsoleto (REQ-METRIC-004). Los marcadores de nvidia-smi como `N/A`, `[N/A]` y `[Not Supported]`, y cualquier otro texto en una columna numérica, son desconocidos.
 - La utilización es un porcentaje de 0 a 100, independientemente de la escala de origen (REQ-METRIC-002). El campo DCGM 1613 es una proporción entre 0,0 y 1,0 y se multiplica por 100.
 - La memoria se expresa en bytes (REQ-METRIC-003). nvidia-smi imprime MiB con `nounits`; la unidad del CSV se comprobará en hardware en #14. Los campos DCGM 1627 (usada) y 1625 (capacidad) son bytes; 1626 representa bytes libres y no forma parte del modelo.
 - Los valores ECC son gauges del total comunicado desde la carga del controlador (REQ-METRIC-005). Son recuentos volátiles, no totales de vida útil (REQ-ERR-003): recargar el controlador los pone a 0, por lo que un umbral sobre el total puede restablecerse tras reiniciar sin que se haya corregido la causa.
@@ -48,7 +48,7 @@ El hito 3 implementa la columna nvidia-smi. Las columnas DCGM y AMD registran la
 - No hay campo XID. Ninguna fuente XID encaja en los comandos fijos de `nvidia-smi` permitidos por ADR 0008: `--query-gpu` no tiene campo XID (comprobado contra una lista publicada de `--help-query-gpu`; confirmarlo en controladores actuales forma parte de #14), no está documentado que `nvidia-smi event-log` comunique XID y el registro del kernel queda fuera de esos comandos. La decisión #8 selecciona la fuente ([research/xid.md](../../../research/xid.md)).
 - Ningún valor de error provoca reinicios, drenaje, borrado de contadores ECC ni retirada de páginas (REQ-ERR-006). El plugin solo lee.
 - Los indicadores de limitación valen 1 si su bit está activo en la máscara de motivos de eventos de reloj, 0 si no lo está y desconocido si la máscara es desconocida. La máscara se analiza en hexadecimal (prefijo `0x`) o decimal. `thr_hw_slowdown` (0x8) conserva su indicador hasta que una comprobación real (#17) muestre si aparece sin 0x40 ni 0x80. La máscara bruta se conserva en la caché, por lo que no se pierden bits sin indicador, incluidos los que añada un controlador posterior.
-- `age` son los segundos desde que la herramienta tomó la muestra, según la marca de tiempo de esta, nunca desde que el plugin la leyó (REQ-METRIC-006). Solo es desconocido para una GPU nunca muestreada, por lo que una recogida detenida aparece como una antigüedad creciente sobre la que Thold puede alertar.
+- `age` cuenta los segundos transcurridos desde la marca de tiempo de la muestra guardada (REQ-METRIC-006). Sigue aumentando si se detiene la recogida. Si la marca se adelanta hasta 120 segundos al reloj de Cacti, vale 0. Si falta o se adelanta más, vale `U`.
 - Los nombres de fuente de datos tienen como máximo 19 caracteres, el límite de Cacti. Los nombres `throttle_*` del plan pasaron a `thr_*` porque `throttle_sw_power_cap`, `throttle_hw_slowdown` y `throttle_hw_power_brake` son más largos.
 - Un campo que un backend no puede proporcionar es desconocido para ese backend y no se estima (REQ-METRIC-007).
 

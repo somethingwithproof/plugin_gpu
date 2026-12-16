@@ -1,4 +1,4 @@
-<!-- Source: docs/alerting.md; SHA256: b677b227964a6c7b0e999eb33c07ccac9e4f1b6c72ba49e3f7c84617f21b5464 -->
+<!-- Source: docs/alerting.md; SHA256: 96e23589d1b1a192f69f91015ae5179079626dc76161214a4876ac4f25774459 -->
 
 <a id="alerting-with-thold-and-maint"></a>
 # Alertas con Thold y Maint
@@ -45,8 +45,8 @@ La lista de plantillas se genera desde `lib/TholdTemplateXml.php`; una prueba un
 <a id="rules-for-gpu-thresholds"></a>
 ## Reglas para los umbrales de GPU
 
-- **Duraciones.** Configure cada disparador de fallo con al menos un intervalo de recogida (REQ-ALERT-004). El disparador cuenta sondeos de Cacti y el plugin recoge cada nodo una vez por ciclo del sondeador, por lo que un sondeo equivale a un intervalo. El sondeo de Cacti y la recogida no están sincronizados: un valor puede leerse dos veces o saltarse, por lo que un disparador de un solo sondeo puede activarse con una muestra y un fallo más corto que el intervalo puede pasar inadvertido.
-- **Valores desconocidos.** `U` nunca supera un umbral (REQ-ALERT-002): una GPU sin ECC, una recogida fallida o una muestra obsoleta devuelve `U` y Thold no alerta. Tampoco mantiene una alerta existente: Thold 1.8.2 considera que un valor no numérico no supera el umbral, de modo que un umbral en alerta se restablece y envía su aviso de restablecimiento cuando su valor pasa a `U`. Un restablecimiento mientras los valores de GPU son desconocidos significa que el plugin perdió el valor, no que el fallo desapareció; `age` permite distinguirlo, porque sigue siendo numérico siempre que exista una muestra y continúa aumentando, y el umbral *GPU - Sample Too Old* alerta sobre él.
+- **Duraciones.** Configure cada disparador de fallo con al menos un intervalo de recogida (REQ-ALERT-004). El disparador cuenta sondeos de Cacti. El recolector intenta leer cada nodo asignado una vez por ciclo y puede omitir nodos si se agota el tiempo. La recogida comienza después del sondeo, por lo que Cacti puede leer un valor dos veces o perder una muestra. Un solo sondeo puede activar una alerta y un fallo más breve que el intervalo puede pasar inadvertido.
+- **Valores desconocidos.** Thold 1.8.2 considera que `U` está dentro del umbral (REQ-ALERT-002). Puede enviar un aviso de restablecimiento si desaparece una lectura. Compruebe el Estado de GPU antes de dar por resuelto el fallo. *GPU - Sample Too Old* puede alertar al aumentar `age`. Si falta la marca de tiempo de la muestra guardada o se adelanta más de 120 segundos al reloj de Cacti, `age` también vale `U` y el umbral no puede activar la alerta.
 - **Solo GAUGE.** Todos los elementos de fuente de datos son GAUGE. Thold 1.8.2 lanza un `TypeError` de PHP cuando una fuente DERIVE o COUNTER con umbral devuelve `U`, y Cacti desactiva entonces Thold para todos. Por eso el plugin calcula los errores ECC nuevos a partir de dos muestras consecutivas de la misma GPU y guarda el resultado como gauge: desconocido en la primera muestra, después de una lectura perdida y tras un reinicio del contador. No cambie un elemento GPU a COUNTER ni DERIVE.
 - **Mantenimiento.** Una programación de Maint en el dispositivo del nodo suprime sus umbrales GPU (REQ-ALERT-003): Thold no cuenta ni notifica superaciones durante el mantenimiento y los archivos RRD siguen registrando valores. La página Estado de GPU muestra si Maint mantiene cada nodo en mantenimiento.
 

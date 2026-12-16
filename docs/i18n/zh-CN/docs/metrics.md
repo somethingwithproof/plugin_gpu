@@ -1,4 +1,4 @@
-<!-- Source: docs/metrics.md; SHA256: ac39be2b6a6821343643ce61fbcc42614f82f48864d5c0e365eafc929f4452d4 -->
+<!-- Source: docs/metrics.md; SHA256: 373b4747c4b18d968865bffab86828b518c3d50c15ff4b6de6e8b9b96f9ca452 -->
 
 <a id="gpu-metric-model"></a>
 # GPU 指标模型
@@ -38,7 +38,7 @@
 <a id="rules"></a>
 ## 规则
 
-- 缺失、不支持或过期的值均存储并显示为 `U`，绝不为 0（REQ-METRIC-004）。nvidia-smi 占位符如 `N/A`、`[N/A]`、`[Not Supported]`，以及数字列中的任何其他文本，都视为未知。
+- 当值缺失、不受支持或过期时，Cacti 收到 `U`（REQ-METRIC-004）。nvidia-smi 占位符如 `N/A`、`[N/A]`、`[Not Supported]`，以及数字列中的任何其他文本，都视为未知。
 - 无论源数据的刻度如何，利用率均为 0 至 100 的百分比（REQ-METRIC-002）。DCGM 字段 1613 是 0.0 至 1.0 的比例，需要乘以 100。
 - 内存单位为字节（REQ-METRIC-003）。nvidia-smi 使用 `nounits` 时输出 MiB；CSV 输出的单位仍需在 #14 中实测。DCGM 字段 1627（已用）和 1625（容量）单位为字节；1626 是空闲字节数，不属于模型。
 - ECC 值是从驱动加载以来报告总数的 gauge（REQ-METRIC-005）。它们是易失性计数，而非生命周期总数（REQ-ERR-003）：重新加载驱动会将其重置为 0，因此总数阈值可能在重启后清除，即使原因尚未解决。
@@ -48,7 +48,7 @@
 - 没有 XID 字段。没有 XID 来源适用于 ADR 0008 允许的固定 `nvidia-smi` 命令：`--query-gpu` 没有 XID 字段（已对照已发布的 `--help-query-gpu` 列表检查；在当前驱动上确认属于 #14），`nvidia-smi event-log` 没有文档说明会报告 XID，而内核日志不在这些命令范围内。决策 #8 将选择来源（[research/xid.md](../../../research/xid.md)）。
 - 任何错误值都不会触发重置、排空、清除 ECC 计数器或页面退役（REQ-ERR-006）。插件只读取。
 - 当时钟事件原因掩码的对应位为 1 时，降频指示项为 1；清零时为 0；掩码未知时为未知。掩码按十六进制（`0x` 前缀）或十进制解析。在实测（#17）确定它是否会在没有 0x40 或 0x80 时出现之前，`thr_hw_slowdown`（0x8）保留独立指示项。原始掩码保留在插件缓存中，因此没有指示项的位，包括后续驱动新增的位，不会丢失。
-- `age` 是自工具采样以来的秒数，来自样本自身的时间戳，绝非插件读取时间（REQ-METRIC-006）。只有从未采样的 GPU 才是未知，因此采集停止会表现为不断增长的年龄，可由 Thold 告警。
+- `age` 表示自已存样本的时间戳以来经过的秒数（REQ-METRIC-006）。采集停止后该值仍继续增大。时间戳比 Cacti 时钟快且差值不超过 120 秒时，该值为 0。时间戳缺失或超前超过 120 秒时，该值为 `U`。
 - 数据源名称最多 19 个字符，这是 Cacti 的限制。计划中的 `throttle_*` 改为 `thr_*`，因为 `throttle_sw_power_cap`、`throttle_hw_slowdown` 和 `throttle_hw_power_brake` 超过长度。
 - 后端无法提供的字段在该后端上为未知，不作估算（REQ-METRIC-007）。
 

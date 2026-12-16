@@ -1,4 +1,4 @@
-<!-- Source: docs/operations.md; SHA256: 20a2068972e3b2402d8914653651a799ff7cec3b23723e33dfc57fb305f036d4 -->
+<!-- Source: docs/operations.md; SHA256: 9695408220d091058694c26889c5a1f6b732a42923ec4ac5d19ca7eecad68109 -->
 
 <a id="operator-guide"></a>
 # 操作员指南
@@ -19,9 +19,11 @@ View、Operator 和 Admin 权限及个人分诊行为见[访问角色](../README
 | Thold、Maint | 未修改的 Thold 1.8.2、Maint 1.3；两者均可选 | CI 中的端到端告警测试（[alerting.md](alerting.md)） |
 | 节点代理 | net-snmp `snmpd`，配置文档中的两条 `extend` 行 | 使用发行版 net-snmp 软件包的端到端测试 |
 | NVIDIA 驱动 | 建议：R580、R595 和 R620 数据中心系列（[research/compatibility-matrix.md](../../../research/compatibility-matrix.md)，#26） | 未在硬件上运行；由所有者决定列表 |
-| AMD、DCGM、MIG、远程采集器 | 不在阶段 1 内 | 阶段 2 和 3 |
+| AMD 和 DCGM | 仅提供库组件 | 轮询器通过 SNMP 采集 `nvidia-smi` 的输出。 |
+| MIG 身份识别 | 仅在库中支持 | SNMP 采集无法发现 MIG 实例。 |
+| 远程采集器 | 由指定的轮询器采集 | 使用模拟设备进行单元测试 |
 
-**间隔。** 采集器在每个 Cacti 轮询器周期的轮询结束后读取各节点一次。计划使用 Cacti 默认的 300 秒间隔；测试直接启动采集，并非按计划运行。snmpd 将指标条目缓存 30 秒，因此短于约一分钟的间隔可能两次读到相同样本。支持的最小间隔尚待硬件上的工具开销测量确定（#25）。
+**间隔。** 采集器在 Cacti 每次轮询后启动。计划间隔为 300 秒。测试直接启动采集。在 `snmpd` 的 30 秒缓存期内，多次读取可能得到同一样本。仍需在实际硬件上测量才能确定支持的最小间隔（#25）。
 
 <a id="least-privilege"></a>
 ## 最小权限
@@ -30,7 +32,7 @@ View、Operator 和 Admin 权限及个人分诊行为见[访问角色](../README
 |---|---|---|
 | Cacti Web 服务器 | Web 服务器用户 | 安装和升级期间可写 `<cacti>/resource/script_server/`，用于数据查询 XML。无需其他文件访问权限。 |
 | 采集器 | 由 `poller_bottom` 钩子启动的 Cacti 轮询器用户 | 与 Cacti 轮询器相同的 Cacti 数据库权限，以及访问每个节点 SNMP 端口的网络权限。不启动其他程序，不在节点上运行任何内容。 |
-| GPU 节点 | 运行 `snmpd` 的用户 | 运行 `nvidia-smi --query-gpu` 的权限，无需 root（[research/privileges.md](../../../research/privileges.md)）。按 [node-setup.md](node-setup.md) 所示，以非特权账户（`agentuser`）运行 snmpd。 |
+| GPU 节点 | `snmpd` 的非特权账户（`agentuser`） | 请在实际硬件上确认该账户可以访问 GPU 并运行 `nvidia-smi --query-gpu`（[research/privileges.md](../../../research/privileges.md)、[node-setup.md](node-setup.md)）。 |
 | SNMP | 只读 SNMPv3 用户 | 仅系统组和 extend 表，启用身份验证与加密 |
 
 插件不存储自己的凭据。节点的 SNMP 设置保留在其 Cacti 设备上。
@@ -70,6 +72,7 @@ View、Operator 和 Admin 权限及个人分诊行为见[访问角色](../README
 | 1 | 节点和 GPU 记录 |
 | 2 | 采集、观测、重新索引和退役表 |
 | 3 | 观测列 `ecc_corr_new`、`ecc_uncorr_new`、`retired_sbe`、`retired_dbe`、`ecc_mode`。指标 `extend` 行增加 `ecc.mode.current`、`retired_pages.sbe` 和 `retired_pages.dbe`。 |
+| 4 | 在 `plugin_gpu_gpu` 表中新增 `mig_mode`、`mig_instance_id`、`mig_profile`、`parent_uuid` 和 `partition_info`。 |
 
 <a id="uninstall"></a>
 ## 卸载
@@ -92,7 +95,7 @@ Cacti 日志列出已移除和保留的内容。关闭该设置时，所有内�
 <a id="unavailable-values"></a>
 ## 不可用值
 
-插件无法确认可靠的值存储并显示为 `U`，绝不为 0，因此图表显示缺口，也从不触发阈值。
+值未知时，Cacti 收到 `U`。图表中会出现缺口，该值不会触发阈值告警。
 
 | 原因 | 受影响值 | 表现 |
 |---|---|---|
@@ -100,12 +103,14 @@ Cacti 日志列出已移除和保留的内容。关闭该设置时，所有内�
 | ECC 已关闭或不支持 | 所有 ECC 和退役页面值 | 缺口；GPU 健康显示 *此 GPU 上的 ECC 已禁用* 或 *此 GPU 不报告 ECC* |
 | 最近一次采集失败 | 节点各 GPU 上除 `age` 外的所有值 | 缺口；GPU 健康说明失败原因；`age` 继续增长 |
 | 样本年龄超过 *过期时间* | 除 `age` 外的所有值 | 缺口；GPU 健康显示 *过期* |
+| 最近一次采集未报告之前观测到的 GPU | 除 `age` 外的所有值 | 首次漏报就会出现缺口，即使 Cacti 尚未将 GPU 标记为缺席 |
 | GPU 缺席 | 除 `age` 外的所有值 | 返回前持续缺口；`age` 继续增长；GPU 健康和清单显示 *缺席* |
 | 首个样本、漏读或重新加载驱动 | `ecc_corr_new`、`ecc_uncorr_new` | 一个样本的缺口 |
-| 节点时钟比 Cacti 快 120 秒以上 | 除 `age` 外的所有值 | 拒绝采集，视为采集失败；GPU 健康指出时钟问题 |
+| 新样本的时间比 Cacti 时钟快了超过 120 秒 | 节点当前的读数 | 采集器拒绝整次采集。如果之前存有样本，`age` 仍按该样本计算。 |
+| 已存样本的时间比 Cacti 时钟快了超过 120 秒 | 所有值，包括 `age` | GPU 健康显示 *超前于 Cacti 服务器时钟* |
 | 从未采样的 GPU | 所有值，包括 `age` | 缺口；GPU 健康显示 *从未观测* |
 
-只有从未采样的 GPU 的 `age` 才未知，这正是针对它的过期阈值有效的原因。
+请检查节点和 Cacti 服务器的时钟同步情况。如果已存样本的时间超前不超过 120 秒，`age` 显示为 0，直到时钟追上该时间。
 
 <a id="troubleshooting"></a>
 ## 故障排除

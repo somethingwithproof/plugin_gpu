@@ -39,7 +39,7 @@ extend -cacheTime 30 cacti_gpu_legacy /usr/bin/env -i TZ=UTC /usr/bin/timeout -k
 
 ## Run snmpd as an unprivileged user
 
-An `extend` command runs as the user `snmpd` runs as, which is root unless `agentuser` or `-u` is set. The fields above need no privilege ([research/privileges.md](research/privileges.md)). Run the agent as an unprivileged account:
+An `extend` command runs as the `snmpd` user. Use an unprivileged account (`agentuser` or `-u`). Hardware validation is pending ([research/privileges.md](research/privileges.md)). Verify that this account can run both queries on your node. For example, on Debian the agent can use the following setting.
 
 ```
 agentuser Debian-snmp
@@ -67,7 +67,7 @@ SNMP v1 and v2c also work, but they send the community and every value in plaint
 2. In **Console > Management > GPU Nodes**, add a node for the device. Saving the node adds the GPU data query to the device.
 3. The collector runs at the end of every poller cycle. Each GPU it finds becomes an index of the GPU data query, and the plugin creates the GPU graphs for it.
 
-Nodes on remote data collectors are not collected yet; remote collectors are phase 3.
+The poller assigned to the Cacti device collects the node's readings. For remote nodes, check SNMP access from that collector. The main poller handles reindexing and creates graphs for both local and remote devices. Use HTTPS and a restricted network between pollers.
 
 ### An SNMP port other than 161 on Cacti 1.2.x
 
