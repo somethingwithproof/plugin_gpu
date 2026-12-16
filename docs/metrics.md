@@ -34,7 +34,7 @@ Milestone 3 implements the nvidia-smi column. The DCGM and AMD columns record th
 
 ## Rules
 
-- A missing, unsupported, or stale value is stored and printed as `U`, never 0 (REQ-METRIC-004). nvidia-smi placeholders such as `N/A`, `[N/A]`, and `[Not Supported]`, and any other text in a numeric column, are unknown.
+- Cacti receives `U` for a missing, unsupported or stale value (REQ-METRIC-004). nvidia-smi placeholders such as `N/A`, `[N/A]`, and `[Not Supported]`, and any other text in a numeric column, are unknown.
 - Utilization is percent 0 to 100 whatever the source scale (REQ-METRIC-002). DCGM field 1613 is a ratio from 0.0 to 1.0 and is multiplied by 100.
 - Memory is bytes (REQ-METRIC-003). nvidia-smi prints MiB with `nounits`; the unit in CSV output is a live check in #14. DCGM fields 1627 (used) and 1625 (capacity) are bytes; 1626 is free bytes and is not part of the model.
 - ECC values are gauges of the reported total since the driver was loaded (REQ-METRIC-005). They are volatile counts, not lifetime totals (REQ-ERR-003): A driver reload resets them to 0, so a threshold on the total can clear after a reboot without the cause being fixed.
@@ -44,7 +44,7 @@ Milestone 3 implements the nvidia-smi column. The DCGM and AMD columns record th
 - There is no XID field. No XID source fits the fixed `nvidia-smi` commands ADR 0008 allows: `--query-gpu` has no XID field (checked against a published `--help-query-gpu` list; confirming it on current drivers is part of #14), `nvidia-smi event-log` is not documented to report XIDs, and the kernel log is outside those commands. Decision #8 picks the source ([research/xid.md](research/xid.md)).
 - No error value causes a reset, drain, ECC counter clear, or page retirement (REQ-ERR-006). The plugin only reads.
 - Throttle indicators are 1 when their bit is set in the clock event reasons mask and 0 when it is clear, and unknown when the mask is. The mask is parsed as hexadecimal (`0x` prefix) or decimal. `thr_hw_slowdown` (0x8) keeps its own indicator until a live check (#17) shows whether it ever occurs without 0x40 or 0x80. The raw mask is kept in the plugin's cache, so bits without an indicator, including any a later driver adds, are not lost.
-- `age` is the seconds since the tool took its sample, from the sample's own timestamp, never from when the plugin read it (REQ-METRIC-006). It is unknown only for a GPU that was never sampled, so a stopped collection shows as a growing age that Thold can alert on.
+- `age` counts seconds since the stored sample timestamp (REQ-METRIC-006). It keeps increasing when collection stops. A timestamp up to 120 seconds ahead of Cacti gives 0. A missing timestamp or one further ahead gives `U`.
 - Data source names are at most 19 characters, Cacti's limit. The plan's `throttle_*` names became `thr_*` because `throttle_sw_power_cap`, `throttle_hw_slowdown`, and `throttle_hw_power_brake` are longer.
 - A field a backend cannot supply is unknown for that backend and is not estimated (REQ-METRIC-007).
 
