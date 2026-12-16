@@ -68,6 +68,29 @@ beforeEach(function () {
 	$GLOBALS['__gpu_affected_rows'] = 1;
 });
 
+it('stops at a failed version write and retries before adding later GPU columns', function () {
+	$schema = new Schema(false);
+	$GLOBALS['__gpu_db_rows'] = [
+		'FROM settings WHERE name ='      => [['value' => '2']],
+		'FROM information_schema.COLUMNS' => [['c' => 1]],
+	];
+	$GLOBALS['__gpu_db_fail'] = ['REPLACE INTO settings'];
+
+	try {
+		expect($schema->migrate())->toBeFalse()
+			->and(array_column($GLOBALS['__gpu_db_exec'], 'params'))->toContain(['gpu_schema_version', '3'])
+			->and(array_column($GLOBALS['__gpu_db_exec'], 'sql'))->not->toContain('ALTER TABLE plugin_gpu_gpu ADD COLUMN mig_mode')
+			->and(array_column($GLOBALS['__gpu_log'], 'message'))->not->toContain('NOTE: Schema migrated to version 3');
+	} finally {
+		$GLOBALS['__gpu_db_fail'] = [];
+	}
+
+	$GLOBALS['__gpu_db_exec'] = [];
+	expect($schema->migrate())->toBeTrue()
+		->and(array_column($GLOBALS['__gpu_db_exec'], 'params'))->toContain(['gpu_schema_version', '3'], ['gpu_schema_version', '4'])
+		->and(array_column($GLOBALS['__gpu_db_exec'], 'sql'))->toContain('ALTER TABLE plugin_gpu_gpu ADD COLUMN mig_mode');
+});
+
 it('covers Schema migrations from v0 to v4, v3 to v4 upgrade, downgrade refusal, and registration checks', function () {
 	$schema = new Schema(false);
 
