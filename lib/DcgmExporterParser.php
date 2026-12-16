@@ -192,6 +192,9 @@ final class DcgmExporterParser {
 		$entities       = [];
 		$parentsWithMig = [];
 
+		/** @var array<string, array<string, int>> $oldestComponent */
+		$oldestComponent = [];
+
 		/** @var array<string, array{entity_key: string, uuid: string, parent_uuid: string, is_mig: bool, index: ?int, pci_bus_id: string, name: string, driver: string, mig_mode: string, mig_instance_id: string, mig_profile: string, xid_label: string}> $labelCache */
 		$labelCache = [];
 
@@ -287,16 +290,41 @@ final class DcgmExporterParser {
 
 			$entities[$entityKey]['seen_metrics'][$dedupKey] = true;
 
-			if ($parsed['timestamp'] > 0 && $parsed['timestamp'] > $entities[$entityKey]['observed_at']) {
-				$entities[$entityKey]['observed_at'] = $parsed['timestamp'];
-			}
-
+			// Inventory metadata cannot establish the age of a measurement.
 			if ($isMigMode) {
 				if ($parsed['value'] !== null) {
 					$entities[$entityKey]['mig_mode'] = $parsed['value'] >= 1.0 ? 'enabled' : 'disabled';
 				}
 
 				continue;
+			}
+
+			// A Reading has one observation time. Keep only measurements from
+			// its newest second, but check duplicates across the entire scrape.
+			$timestamp = $parsed['timestamp'] > 0 ? $parsed['timestamp'] : max(0, $fallbackTimestamp);
+
+			// A partial sum could report zero when only the older component
+			// recorded a fault. Track all contributors before filtering.
+			$aggregate = match (true) {
+				$isXidCount => ExtendedGpuTelemetry::KEY_XID_ERROR_COUNT,
+				$isExtended && self::EXTENDED_METRIC_MAP[$metric]['aggregate'] => self::EXTENDED_METRIC_MAP[$metric]['field'],
+				default => null,
+			};
+
+			if ($aggregate !== null) {
+				$oldestComponent[$entityKey][$aggregate] = min($timestamp, $oldestComponent[$entityKey][$aggregate] ?? $timestamp);
+			}
+
+			if ($timestamp < $entities[$entityKey]['observed_at']) {
+				continue;
+			}
+
+			if ($timestamp > $entities[$entityKey]['observed_at']) {
+				$entities[$entityKey]['observed_at'] = $timestamp;
+				$entities[$entityKey]['values']      = [];
+				$entities[$entityKey]['extensions']  = [];
+				$entities[$entityKey]['mem_free']    = null;
+				$entities[$entityKey]['mask']        = null;
 			}
 
 			if ($isThrottle) {
@@ -353,7 +381,7 @@ final class DcgmExporterParser {
 		$readings = [];
 		$driver   = $toolVersion;
 
-		foreach ($entities as $entity) {
+		foreach ($entities as $entityKey => $entity) {
 			if ($entity['parent_uuid'] === '' && isset($parentsWithMig[strtolower($entity['uuid'])])) {
 				$entity['mig_mode'] = 'enabled';
 			}
@@ -389,24 +417,29 @@ final class DcgmExporterParser {
 				$values[$field] = $value;
 			}
 
+			foreach ($oldestComponent[$entityKey] ?? [] as $field => $timestamp) {
+				if ($timestamp < $entity['observed_at']) {
+					unset($entity['extensions'][$field]);
+				}
+			}
+
 			// Preserve the legacy MiB fallback only for an omitted total.
-			// An explicit NaN stays unknown. Field 1626 measures free bytes.
+			// An older or NaN total stays unknown. Field 1626 measures free bytes.
 			if (!array_key_exists('mem_total', $values) && isset($values['mem_used']) && $entity['mem_free'] !== null) {
 				$seen = $entity['seen_metrics'];
 
 				$values['mem_total'] = isset($seen['DCGM_FI_DEV_FB_USED_BYTES']) || isset($seen['DCGM_FI_DEV_FB_FREE_BYTES'])
+					|| isset($seen['DCGM_FI_DEV_FB_TOTAL']) || isset($seen['DCGM_FI_DEV_FB_CAPACITY_BYTES'])
 					? null
 					: $values['mem_used'] + $entity['mem_free'];
 			}
-
-			$observedAt = $entity['observed_at'] > 0 ? $entity['observed_at'] : $fallbackTimestamp;
 
 			if ($driver === '' && $report->driverVersion !== '') {
 				$driver = $report->driverVersion;
 			}
 
 			$reports[]  = $report;
-			$readings[] = new Reading($report, $observedAt, $values, $entity['mask'], EccMode::Unknown->value, $entity['extensions']);
+			$readings[] = new Reading($report, $entity['observed_at'], $values, $entity['mask'], EccMode::Unknown->value, $entity['extensions']);
 		}
 
 		try {
