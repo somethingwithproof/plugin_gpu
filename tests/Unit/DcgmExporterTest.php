@@ -125,6 +125,88 @@ it('keeps unavailable DCGM capacity unknown without losing memory usage', functi
 	'mixed free and used units' => [['USED' => 4096, 'FREE_BYTES' => 75161927680]],
 ]);
 
+it('keeps DCGM measurements at the newest sample time in either order', function (bool $reverse) {
+	$labels = 'gpu="0",UUID="' . DCGM_UUID_0 . '",pci_bus_id="0000:18:00.0"';
+	$lines  = [
+		"DCGM_FI_DEV_GPU_UTIL{{$labels}} 67 1799999399000",
+		"DCGM_FI_DEV_CLOCK_THROTTLE_REASONS{{$labels}} 36 1799999399000",
+		"DCGM_FI_DEV_FAN_SPEED{{$labels}} 73 1799999399000",
+		"DCGM_FI_DEV_FB_FREE{{$labels}} 71680 1799999399000",
+		"DCGM_FI_DEV_POWER_MGMT_LIMIT{{$labels}} 700 1799999399000",
+		"DCGM_FI_DEV_GPU_TEMP{{$labels}} 58 1800000000000",
+		"DCGM_FI_DEV_FB_USED{{$labels}} 10240 1800000000000",
+		"DCGM_FI_DEV_POWER_USAGE{{$labels}} 310 1800000000000",
+		"DCGM_FI_DEV_MEMORY_TEMP{{$labels}} 78 1800000000000",
+	];
+
+	$reading = (new DcgmExporterParser())->parse(implode("\n", $reverse ? array_reverse($lines) : $lines))->readings[0];
+
+	expect($reading->observedAt)->toBe(1800000000)
+		->and($reading->values['temp_gpu'])->toBe(58.0)
+		->and($reading->values['power'])->toBe(310.0)
+		->and($reading->values['mem_used'])->toBe(10240.0 * MetricModel::MIB)
+		->and($reading->extendedTelemetry()->tempMemory)->toBe(78.0)
+		->and($reading->values['util_gpu'] ?? null)->toBeNull()
+		->and($reading->values['power_limit'] ?? null)->toBeNull()
+		->and($reading->values['mem_total'] ?? null)->toBeNull()
+		->and($reading->extendedTelemetry()->fanSpeedPct)->toBeNull()
+		->and($reading->mask)->toBeNull()
+		->and($reading->values['thr_sw_power_cap'])->toBeNull();
+})->with([false, true]);
+
+it('withholds DCGM totals whose components span different samples', function (bool $reverse) {
+	$labels = 'gpu="0",UUID="' . DCGM_UUID_0 . '",pci_bus_id="0000:18:00.0"';
+	$lines  = [
+		"DCGM_FI_DEV_NVLINK_CRC_FLIT_ERROR_COUNT_TOTAL{{$labels}} 12 1799999399000",
+		"DCGM_FI_DEV_NVLINK_CRC_DATA_ERROR_COUNT_TOTAL{{$labels}} 0 1800000000000",
+		"DCGM_EXP_XID_ERRORS_TOTAL{{$labels},xid=\"48\"} 5 1799999399000",
+		"DCGM_EXP_XID_ERRORS_TOTAL{{$labels},xid=\"79\"} 0 1800000000000",
+		"DCGM_FI_DEV_FB_TOTAL{{$labels}} 81920 1799999399000",
+		"DCGM_FI_DEV_FB_USED{{$labels}} 10240 1800000000000",
+		"DCGM_FI_DEV_FB_FREE{{$labels}} 71680 1800000000000",
+	];
+
+	$reading = (new DcgmExporterParser())->parse(implode("\n", $reverse ? array_reverse($lines) : $lines))->readings[0];
+
+	expect($reading->extendedTelemetry()->nvlinkCrcErrors)->toBeNull()
+		->and($reading->extendedTelemetry()->xidErrorCount)->toBeNull()
+		->and($reading->values['mem_total'] ?? null)->toBeNull()
+		->and($reading->values['mem_used'])->toBe(10240.0 * MetricModel::MIB);
+})->with([false, true]);
+
+it('applies the DCGM fallback only to the untimed series', function (int $fallback, int $time, ?float $util, ?float $temp) {
+	$labels = 'gpu="0",UUID="' . DCGM_UUID_0 . '",pci_bus_id="0000:18:00.0"';
+	$body   = "DCGM_FI_DEV_GPU_UTIL{{$labels}} 67\nDCGM_FI_DEV_GPU_TEMP{{$labels}} 58 1800000000000";
+
+	$reading = (new DcgmExporterParser())->parse($body, $fallback)->readings[0];
+
+	expect($reading->observedAt)->toBe($time)
+		->and($reading->values['util_gpu'] ?? null)->toBe($util)
+		->and($reading->values['temp_gpu'] ?? null)->toBe($temp);
+})->with([
+	'unknown' => [0, 1800000000, null, 58.0],
+	'older'   => [1799999399, 1800000000, null, 58.0],
+	'same'    => [1800000000, 1800000000, 67.0, 58.0],
+	'newer'   => [1800000060, 1800000060, 67.0, null],
+]);
+
+it('keeps DCGM inventory and MIG instance times separate from parent measurements', function () {
+	$parent = 'gpu="0",UUID="' . DCGM_UUID_0 . '",pci_bus_id="0000:18:00.0"';
+	$mig    = $parent . ',GPU_I_ID="1",GPU_CI_ID="0",GPU_I_PROFILE="3g.40gb"';
+	$body   = implode("\n", [
+		"DCGM_FI_DEV_GPU_UTIL{{$parent}} 67 1799999399000",
+		"DCGM_FI_DEV_MIG_MODE{{$parent}} 1 1800000000000",
+		"DCGM_FI_DEV_GPU_UTIL{{$mig}} 80 1800000000000",
+	]);
+
+	[$gpu, $instance] = (new DcgmExporterParser())->parse($body)->readings;
+
+	expect($gpu->report->migMode)->toBe('enabled')
+		->and($gpu->observedAt)->toBe(1799999399)
+		->and($instance->observedAt)->toBe(1800000000)
+		->and($instance->values['util_gpu'])->toBe(80.0);
+});
+
 it('tracks MIG instances via GPU_I_ID and GPU_I_PROFILE without copying parent metrics', function () {
 	$parent = 'gpu="0",UUID="' . DCGM_UUID_0 . '",modelName="NVIDIA A100-SXM4-80GB",pci_bus_id="0000:18:00.0"';
 	$mig1   = $parent . ',GPU_I_ID="1",GPU_CI_ID="0",GPU_I_PROFILE="3g.40gb"';
@@ -170,8 +252,10 @@ it('tracks MIG instances via GPU_I_ID and GPU_I_PROFILE without copying parent m
 it('rejects duplicate series and malformed lines from untrusted exporter output', function () {
 	$labels = 'gpu="0",UUID="' . DCGM_UUID_0 . '",pci_bus_id="0000:18:00.0"';
 	$dup    = "DCGM_FI_DEV_GPU_TEMP{{$labels}} 50\nDCGM_FI_DEV_GPU_TEMP{{$labels}} 55\n";
+	$mixed  = "DCGM_FI_DEV_GPU_TEMP{{$labels}} 50 1799999399000\nDCGM_FI_DEV_GPU_UTIL{{$labels}} 67 1800000000000\nDCGM_FI_DEV_GPU_TEMP{{$labels}} 55 1800000000000";
 
 	expect(fn () => (new DcgmExporterParser())->parse($dup))->toThrow(CollectionError::class, 'duplicates series')
+		->and(fn () => (new DcgmExporterParser())->parse($mixed))->toThrow(CollectionError::class, 'duplicates series')
 		->and(fn () => (new DcgmExporterParser())->parse('not a prometheus line'))->toThrow(CollectionError::class, 'not a valid Prometheus sample');
 });
 
