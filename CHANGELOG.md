@@ -27,6 +27,7 @@ Phase 1 (NVIDIA through SNMP extend), first version 0.1.0. Not yet run on GPU ha
 
 ### Fixed
 
+- GPU metrics now show unknown when the last collection was empty or its completion time does not match the GPU report. Sample age remains available (#61).
 - The AMD parser now reads PCIe bandwidth in the units of the first available field. A missing byte count no longer causes a MiB/s reading to be treated as bytes per second (#56, #57).
 - Disabled or unsupported ECC now yields unknown values for error counts and retired pages, even when the tool reports numbers. The AMD parser also honors an explicit disabled flag (#45, #57).
 - The AMD parser rejects readings that identify a GPU only by a shared index. It keeps accumulated throttle ticks separate from the current power cap status and converts raw fan speed to a percentage only when the maximum is known (#57).
