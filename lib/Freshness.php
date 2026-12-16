@@ -66,14 +66,17 @@ final class Freshness {
 			return (float) max(0, $age);
 		}
 
-		$state = ExecutionState::tryFrom(Row::string($row, 'collection_state'));
-
-		if (Row::string($row, 'presence') !== Presence::Present->value || $state === null || !$state->succeeded()) {
+		// Empty is a successful poll, but it reported no GPU.
+		if (Row::string($row, 'presence') !== Presence::Present->value || Row::string($row, 'collection_state') !== ExecutionState::Ok->value) {
 			return null;
 		}
 
-		// Reported by an earlier collection, but not by the latest.
-		if (Row::int($row, 'reported_at', 0, 0) < Row::int($row, 'collection_finished_at', 0, 0)) {
+		// Collector stamps the report and its completion with the same time.
+		// An older report was omitted. A newer one has no matching completion
+		// yet, for example if the final status write failed.
+		$reported = Row::int($row, 'reported_at', 0, 0);
+
+		if ($reported === 0 || $reported !== Row::int($row, 'collection_finished_at', 0, 0)) {
 			return null;
 		}
 

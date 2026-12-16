@@ -72,11 +72,33 @@ it('prints unknown for stale, absent, unreported, failed, and never sampled GPUs
 	'not in the latest result' => [['reported_at' => SS_NOW - 330], 'U', '60'],
 	'latest collection failed' => [['collection_state' => 'timed_out'], 'U', '60'],
 	'empty latest collection'  => [['collection_state' => 'empty', 'reported_at' => SS_NOW - 330], 'U', '60'],
+	'empty in the same second' => [['collection_state' => 'empty'], 'U', '60'],
+	'missing report times'     => [['reported_at' => 0, 'collection_finished_at' => 0], 'U', '60'],
 	'never collected'          => [['collection_state' => null], 'U', '60'],
 	'never sampled'            => [['observed_at' => null, 'reported_at' => null], 'U', 'U'],
 	'clock slightly ahead'     => [['observed_at' => SS_NOW + 30], '37', '0'],
 	'clock far ahead'          => [['observed_at' => SS_NOW + 121], 'U', 'U'],
 ]);
+
+it('withholds an unfinished report until a successful collection reports the GPU again', function () {
+	$key = 'nvidia/GPU-00000000-0000-4000-8000-000000000001';
+	// The observation write succeeded but the status write failed. The
+	// joined node status still describes the previous successful poll.
+	$row = ss_row(['collection_finished_at' => SS_NOW - 330]);
+	$GLOBALS['__gpu_db_rows']['LEFT JOIN plugin_gpu_retired'] = [$row];
+
+	expect(ss()->call('40', 'get', 'util_gpu', $key))->toBe('U')
+		->and(ss()->call('40', 'query', 'util_gpu'))->toBe($key . '!U')
+		->and(ss()->call('40', 'get', 'age', $key))->toBe('60');
+
+	// A retry can report the same cached sample. Its age must not reset.
+	$row['reported_at'] = $row['collection_finished_at'] = SS_NOW;
+	$GLOBALS['__gpu_db_rows']['LEFT JOIN plugin_gpu_retired'] = [$row];
+
+	expect(ss()->call('40', 'get', 'util_gpu', $key))->toBe('37')
+		->and(ss()->call('40', 'query', 'util_gpu'))->toBe($key . '!37')
+		->and(ss()->call('40', 'get', 'age', $key))->toBe('60');
+});
 
 it('formats values as plain decimals RRDtool accepts', function () {
 	expect(Freshness::format(1e15))->toBe('1000000000000000')
