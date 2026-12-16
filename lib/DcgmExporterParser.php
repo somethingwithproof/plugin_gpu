@@ -389,9 +389,14 @@ final class DcgmExporterParser {
 				$values[$field] = $value;
 			}
 
-			// Compute mem_total from FB_USED + FB_FREE when FB_TOTAL/FB_CAPACITY was not exported.
-			if (!isset($values['mem_total']) && isset($values['mem_used']) && $entity['mem_free'] !== null) {
-				$values['mem_total'] = $values['mem_used'] + $entity['mem_free'];
+			// Preserve the legacy MiB fallback only for an omitted total.
+			// An explicit NaN stays unknown. Field 1626 measures free bytes.
+			if (!array_key_exists('mem_total', $values) && isset($values['mem_used']) && $entity['mem_free'] !== null) {
+				$seen = $entity['seen_metrics'];
+
+				$values['mem_total'] = isset($seen['DCGM_FI_DEV_FB_USED_BYTES']) || isset($seen['DCGM_FI_DEV_FB_FREE_BYTES'])
+					? null
+					: $values['mem_used'] + $entity['mem_free'];
 			}
 
 			$observedAt = $entity['observed_at'] > 0 ? $entity['observed_at'] : $fallbackTimestamp;

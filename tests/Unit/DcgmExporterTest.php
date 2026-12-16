@@ -85,6 +85,7 @@ it('parses DCGM Exporter 4.9+ ratio, byte, watt, and hertz metrics and treats Na
 	$body   = implode("\n", [
 		'DCGM_FI_DEV_GPU_UTIL_RATIO{' . $labels . '} 0.85',
 		'DCGM_FI_DEV_FB_USED_BYTES{' . $labels . '} 4294967296',
+		'DCGM_FI_DEV_FB_FREE_BYTES{' . $labels . '} 75161927680',
 		'DCGM_FI_DEV_FB_CAPACITY_BYTES{' . $labels . '} 85899345920',
 		'DCGM_FI_DEV_BOARD_POWER_WATTS{' . $labels . '} 450.25',
 		'DCGM_FI_DEV_GPU_TEMP_CELSIUS{' . $labels . '} NaN',
@@ -104,6 +105,25 @@ it('parses DCGM Exporter 4.9+ ratio, byte, watt, and hertz metrics and treats Na
 		->and($reading->values['clock_sm'])->toEqualWithDelta(1980.0, 1e-6)
 		->and($reading->values['thr_hw_thermal'])->toBe(1.0);
 });
+
+it('keeps unavailable DCGM capacity unknown without losing memory usage', function (array $fields) {
+	$labels = 'gpu="0",UUID="' . DCGM_UUID_0 . '",pci_bus_id="0000:18:00.0"';
+	$lines  = [];
+
+	foreach ($fields as $field => $value) {
+		$lines[] = "DCGM_FI_DEV_FB_{$field}{{$labels}} $value 1800000000000";
+	}
+
+	$reading = (new DcgmExporterParser())->parse(implode("\n", $lines))->readings[0];
+
+	expect($reading->values['mem_used'])->toBe(4294967296.0)
+		->and($reading->values['mem_total'] ?? null)->toBeNull();
+})->with([
+	'unavailable legacy total'  => [['TOTAL' => 'NaN', 'USED' => 4096, 'FREE' => 71680]],
+	'unavailable byte capacity' => [['USED_BYTES' => 4294967296, 'FREE_BYTES' => 75161927680, 'CAPACITY_BYTES' => 'NaN']],
+	'omitted byte capacity'     => [['USED_BYTES' => 4294967296, 'FREE_BYTES' => 75161927680]],
+	'mixed free and used units' => [['USED' => 4096, 'FREE_BYTES' => 75161927680]],
+]);
 
 it('tracks MIG instances via GPU_I_ID and GPU_I_PROFILE without copying parent metrics', function () {
 	$parent = 'gpu="0",UUID="' . DCGM_UUID_0 . '",modelName="NVIDIA A100-SXM4-80GB",pci_bus_id="0000:18:00.0"';
