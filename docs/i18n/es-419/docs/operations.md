@@ -1,4 +1,4 @@
-<!-- Source: docs/operations.md; SHA256: 9695408220d091058694c26889c5a1f6b732a42923ec4ac5d19ca7eecad68109 -->
+<!-- Source: docs/operations.md; SHA256: fd049a7ddf6752d371b57c0db5db9acb8ae3ce14270d2887e0eeb1b2cdd21f64 -->
 
 <a id="operator-guide"></a>
 # Guía del operador
@@ -21,7 +21,7 @@ Consulte [Roles de acceso](../README.md#access-roles) para los permisos View, Op
 | Controlador NVIDIA | Propuestos: R580, R595 y R620 de centro de datos ([research/compatibility-matrix.md](../../../research/compatibility-matrix.md), #26) | No ejecutado en hardware; el propietario decide la lista |
 | AMD y DCGM | Solo componentes de biblioteca | El sondeador obtiene la salida de `nvidia-smi` por SNMP. |
 | Identidad MIG | Solo en la biblioteca | La recolección por SNMP no detecta instancias MIG. |
-| Recolectores remotos | Recolección por el sondeador asignado | Pruebas unitarias con dispositivos simulados |
+| Recolectores remotos | El sondeador asignado obtiene los datos localmente. La creación automática de gráficos requiere los registros de GPU en el servidor principal. | Pruebas unitarias con dispositivos simulados |
 
 **Intervalo.** El recolector se inicia después de cada sondeo de Cacti. El intervalo previsto es de 300 segundos. Las pruebas inician la recolección directamente. Durante los 30 segundos de caché de `snmpd` se puede leer varias veces la misma muestra. Para fijar un mínimo compatible faltan mediciones en hardware (#25).
 
@@ -137,5 +137,5 @@ Otros síntomas:
 - **Actualidad Retrasada u Obsoleta aunque la última recolección terminó**: el recolector no se ejecuta en cada ciclo. Compruebe que el sondeador de Cacti se ejecuta y que su registro no muestra errores GPU.
 - **Un nodo en Cacti 1.2.x con puerto SNMP distinto de 161 aparece caído**: consulte [node-setup.md](node-setup.md#an-snmp-port-other-than-161-on-cacti-12x).
 - **Los gráficos se detienen o tienen huecos aunque Estado de GPU indica recolección terminada**: Cacti no pudo escribir los RRD, por ejemplo por disco lleno o propietario incorrecto de `rra/`. Cacti escribe esos archivos después de que el plugin guarde la muestra, por lo que en fase 1 Estado de GPU no muestra este error; solo el registro de Cacti, como línea `RRD` o `ERROR` del sondeador. Corrija el disco o los permisos; el siguiente sondeo vuelve a escribir.
-- **No hay gráficos para una GPU nueva**: el plugin solo reindexa mientras Cacti considera el dispositivo activo; reintenta cuando vuelve a estarlo.
+- **No hay gráficos para una GPU nueva.** Verifique que el dispositivo está habilitado y accesible. El plugin reintenta la reindexación pendiente cuando el dispositivo vuelve a estar activo. Para un nodo remoto, busque el UUID de la GPU en **Inventario de GPU** en el servidor principal. Con bases de datos separadas, el plugin no devuelve al servidor principal los registros de GPU nuevas ni las solicitudes de reindexación del recolector remoto. Aunque el sondeo remoto sea correcto, no basta para crear gráficos si la GPU falta en el inventario principal.
 - **Un RRD renombrado con `.gpu-orphan-` en su nombre**: la fuente de una GPU nueva encontró un RRD en su ruta, normalmente tras restaurar una base de datos más antigua que el directorio RRD. El archivo se apartó para que la nueva GPU tenga su propio historial ([backup.md](backup.md)). Si falla el cambio de nombre, la fuente permanece desactivada y el plugin reintenta cada ciclo; corrija los permisos del directorio o aparte el archivo antiguo antes de activarla.

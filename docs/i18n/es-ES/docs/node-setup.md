@@ -1,4 +1,4 @@
-<!-- Source: docs/node-setup.md; SHA256: 122d5419815bbab93269e2e7e6e3467747441b066e283a776e10050b03d5d198 -->
+<!-- Source: docs/node-setup.md; SHA256: 2aa76e00edca5cfb5ef6a0bd07aca8f3e283b143956ed78317f4de5aab1d0b22 -->
 
 <a id="setting-up-a-gpu-node"></a>
 # Configurar un nodo GPU
@@ -73,9 +73,9 @@ SNMP v1 y v2c también funcionan, pero transmiten la comunidad y todos los valor
 
 1. Compruebe que el nodo es un dispositivo Cacti con SNMP operativo. Si no, GPU Nodes puede crearlo con los valores predeterminados del sitio; ajuste después SNMP en su página de dispositivo.
 2. En **Console > Management > GPU Nodes**, añada un nodo para el dispositivo. Al guardar se añade la consulta GPU.
-3. El recopilador se ejecuta al final de cada ciclo de sondeo. Cada GPU encontrada se convierte en un índice de la consulta y el complemento crea sus gráficos.
+3. Al final de cada ciclo, el sondeador asignado al dispositivo en Cacti obtiene las lecturas del nodo. Para los nodos remotos, compruebe el acceso SNMP desde ese recolector. Utilice HTTPS y una red restringida entre sondeadores.
 
-El sondeador asignado al dispositivo en Cacti obtiene las lecturas del nodo. Para los nodos remotos, compruebe el acceso SNMP desde el recolector remoto. El sondeador principal se encarga de la reindexación y crea los gráficos tanto de los dispositivos locales como de los remotos. Utilice HTTPS y una red restringida entre sondeadores.
+El sondeador principal reindexa los dispositivos y crea los gráficos con los datos de su propia base. Con bases de datos separadas, el plugin solo replica los registros de GPU desde el sondeador principal hacia el recolector remoto. Los registros de GPU nuevas y las solicitudes de reindexación del recolector remoto se quedan allí. Si solo el recolector remoto conoce una GPU, el servidor principal no crea sus gráficos automáticamente.
 
 <a id="an-snmp-port-other-than-161-on-cacti-12x"></a>
 ### Un puerto SNMP distinto de 161 en Cacti 1.2.x

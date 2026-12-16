@@ -18,7 +18,7 @@ permissions and personal triage behavior.
 | NVIDIA driver | Proposed: the R580, R595, and R620 data center lines ([research/compatibility-matrix.md](research/compatibility-matrix.md), #26) | Not run on hardware; the owner decides the list |
 | AMD and DCGM | Library components only | The poller collects `nvidia-smi` output over SNMP. |
 | MIG identity | Library support only | SNMP collection does not discover MIG instances. |
-| Remote collectors | Collection by assigned poller | Unit tests with simulated devices |
+| Remote collectors | The assigned poller collects locally. Automatic graphs require GPU records on the main server. | Unit tests with simulated devices |
 
 **Interval.** The collector starts after each Cacti poll. The planned interval is 300 seconds. The tests start collection directly. Reads within the 30-second `snmpd` cache window can return the same sample. A supported minimum still requires hardware measurements (#25).
 
@@ -128,5 +128,5 @@ Other symptoms:
 - **Freshness Delayed or Stale while the last collection completed**: the collector is not running every cycle. Check that Cacti's poller runs and that its log shows no GPU errors.
 - **A node on Cacti 1.2.x with an SNMP port other than 161 is Down in Cacti**: see [node-setup.md](node-setup.md#an-snmp-port-other-than-161-on-cacti-12x).
 - **Graphs stop or show gaps while GPU Health shows the collection completed**: Cacti could not write the RRD files, for example a full disk or wrong ownership of `rra/`. Cacti writes the RRD files itself, after the plugin has stored the sample, so in phase 1 GPU Health does not show this error; only Cacti's log does, as an `RRD` or `ERROR` line from the poller. Fix the disk or the permissions; the next poll writes again.
-- **No graphs for a new GPU**: the plugin reindexes only while Cacti has the device Up; it retries once the device is Up again.
+- **No graphs for a new GPU.** Check that the device is enabled and reachable. The plugin retries a deferred reindex once the device is back up. For a remote node, look for the GPU's UUID in **GPU Inventory** on the main server. With separate databases, the plugin sends neither newly discovered GPU records nor reindex requests back from the remote collector. A successful remote poll alone cannot create graphs for a GPU missing from the main inventory.
 - **An RRD file renamed with `.gpu-orphan-` in its name**: a new GPU's data source found an RRD file already at its path, usually after a database restore older than the RRD directory. The file was set aside so the new GPU starts its own history ([backup.md](backup.md)). If the rename fails, the data source stays disabled and the plugin retries each cycle; correct the directory permissions or move the old file aside before enabling it.
