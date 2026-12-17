@@ -215,7 +215,9 @@ final class NodesPage {
 			print $this->actionForm($node->id, 'delete', __('Delete', 'gpu'));
 		}
 
-		if ($canCreateDevice && ($node === null || !$this->access->canRemove($node))) {
+		// The form creates a device for a new node, so only the new-node page
+		// offers it.
+		if ($canCreateDevice && $node === null) {
 			$this->renderCreateDevice();
 		}
 	}
