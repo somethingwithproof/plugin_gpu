@@ -18,6 +18,8 @@
  */
 
 use Somethingwithproof\Gpu\AdminState;
+use Somethingwithproof\Gpu\CactiObjectRepository;
+use Somethingwithproof\Gpu\CactiTemplateRepository;
 use Somethingwithproof\Gpu\FixedClock;
 use Somethingwithproof\Gpu\GpuRecord;
 use Somethingwithproof\Gpu\GpuReport;
@@ -220,3 +222,67 @@ it('keeps SNMPv3 passphrases exactly as Cacti stored them', function () {
 		->and($device->snmpPrivPassphrase)->toBe('priv ')
 		->and($device->hostname)->toBe('node');
 });
+
+describe('CactiObjectRepository::idByHash', function () {
+	// Records every SQL string that reaches the database stub.
+	$capture = function (): void {
+		$GLOBALS['__gpu_db_seen'] = [];
+		$GLOBALS['__gpu_db_rows'] = ['FROM' => function (string $sql): array {
+			$GLOBALS['__gpu_db_seen'][] = $sql;
+
+			return [['id' => '9']];
+		}];
+	};
+
+	beforeEach($capture);
+
+	it('looks an object up by the last 32 characters of its hash in an allowed table', function (string $table) {
+		$id = (new CactiObjectRepository(false))->idByHash($table, '02' . '0001' . str_repeat('a', 32));
+
+		expect($id)->toBe(9)
+			->and($GLOBALS['__gpu_db_seen'])->toBe(["SELECT id FROM `$table` WHERE hash = ?"]);
+	})->with(['snmp_query', 'host_template', 'data_template', 'graph_templates']);
+
+	it('refuses a table outside the allowed list before any query is built', function (string $table) {
+		expect(fn () => (new CactiObjectRepository(false))->idByHash($table, str_repeat('a', 32)))
+			->toThrow(InvalidArgumentException::class);
+
+		expect($GLOBALS['__gpu_db_seen'])->toBe([]);
+	})->with([
+		'unknown table'      => 'host',
+		'quote and clause'   => 'host_template` WHERE 1=1 -- ',
+		'empty'              => '',
+		'different case'     => 'HOST_TEMPLATE',
+	]);
+})->covers(CactiObjectRepository::class);
+
+describe('CactiTemplateRepository::idByHash', function () {
+	// Records every SQL string that reaches the database stub.
+	beforeEach(function (): void {
+		$GLOBALS['__gpu_db_seen'] = [];
+		$GLOBALS['__gpu_db_rows'] = ['FROM' => function (string $sql): array {
+			$GLOBALS['__gpu_db_seen'][] = $sql;
+
+			return [['id' => '9']];
+		}];
+	});
+
+	it('looks a template up by the last 32 characters of its hash in an allowed table', function (string $table) {
+		$id = (new CactiTemplateRepository(false))->idByHash($table, '02' . '0001' . str_repeat('a', 32));
+
+		expect($id)->toBe(9)
+			->and($GLOBALS['__gpu_db_seen'])->toBe(["SELECT id FROM `$table` WHERE hash = ?"]);
+	})->with(['snmp_query', 'host_template', 'data_template', 'graph_templates']);
+
+	it('refuses a table outside the allowed list before any query is built', function (string $table) {
+		expect(fn () => (new CactiTemplateRepository(false))->idByHash($table, str_repeat('a', 32)))
+			->toThrow(InvalidArgumentException::class);
+
+		expect($GLOBALS['__gpu_db_seen'])->toBe([]);
+	})->with([
+		'unknown table'      => 'host',
+		'quote and clause'   => 'host_template` WHERE 1=1 -- ',
+		'empty'              => '',
+		'different case'     => 'HOST_TEMPLATE',
+	]);
+})->covers(CactiTemplateRepository::class);

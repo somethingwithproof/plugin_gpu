@@ -433,3 +433,37 @@ it('keeps the request when the data sources of a cleared cache could not be mark
 	expect($result['deferred'])->toBeTrue()
 		->and(array_filter($GLOBALS['__gpu_db_exec'], fn ($e) => str_starts_with($e['sql'], 'DELETE FROM plugin_gpu_reindex')))->toBe([]);
 });
+
+describe('the create-device form on the node edit page', function () {
+	$render = function (?Node $node, bool $canCreate, bool $deviceAllowed = true): string {
+		$GLOBALS['__gpu_db_rows'] = ['FROM host AS h LEFT JOIN' => [['id' => '5', 'description' => 'other device']]];
+
+		$page = new NodesPage(new NodeRepository(false, new FixedClock(0)), new GpuRepository(false), new NodeAccess(fn (int $id): bool => $deviceAllowed));
+
+		ob_start();
+		$page->renderEdit($node, 0, null, [], $canCreate);
+		$html = (string) ob_get_clean();
+
+		$GLOBALS['__gpu_db_rows'] = [];
+
+		return $html;
+	};
+
+	it('is offered for a new node to a user who may create devices', function () use ($render) {
+		expect($render(null, true))->toContain('name="action" value="create_device"');
+	});
+
+	it('is not offered for a new node to a user who may not create devices', function () use ($render) {
+		expect($render(null, false))->not->toContain('create_device');
+	});
+
+	it('is not offered on the page of an existing node', function (bool $deviceExists, bool $deviceAllowed) use ($render) {
+		$node = new Node(1, 101, AdminState::Enabled, 'node1', $deviceExists, 0, 0);
+
+		expect($render($node, true, $deviceAllowed))->not->toContain('create_device');
+	})->with([
+		'node whose device was deleted'           => [false, true],
+		'node with a device'                      => [true, true],
+		'node with a device the user cannot use'  => [true, false],
+	]);
+})->covers(NodesPage::class);

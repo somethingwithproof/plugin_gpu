@@ -25,6 +25,9 @@ namespace Somethingwithproof\Gpu;
  * APIs (REQ-DEV-004).
  */
 final class CactiObjectRepository {
+	/** Tables idByHash() may read; the name is interpolated into the SQL. */
+	private const HASHED_TABLES = ['snmp_query', 'host_template', 'data_template', 'graph_templates'];
+
 		/**
 	 * Construct a CactiObjectRepository instance.
 	 *
@@ -49,8 +52,14 @@ final class CactiObjectRepository {
 	 * @param 'snmp_query'|'host_template'|'data_template'|'graph_templates' $table
 	 * @param string $hash
 	 * @return int
+	 *
+	 * @throws \InvalidArgumentException when $table is not one of those
 	 */
 	public function idByHash(string $table, string $hash): int {
+		if (!in_array($table, self::HASHED_TABLES, true)) {
+			throw new \InvalidArgumentException('Not a table with an export hash: ' . $table);
+		}
+
 		return (int) db_fetch_cell_prepared("SELECT id FROM `$table` WHERE hash = ?", [substr($hash, -32)], '', true, $this->connection);
 	}
 
