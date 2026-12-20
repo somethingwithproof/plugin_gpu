@@ -25,7 +25,7 @@ namespace Somethingwithproof\Gpu;
  *
  * It reads stored records only. Rendering it never runs a tool, contacts a
  * node, or waits for one (REQ-HEALTH-003, REQ-PERF-002); a static rule in
- * tests/Security keeps it that way. Every stored string is escaped where it
+ * tests/security keeps it that way. Every stored string is escaped where it
  * is printed, and the collection detail is bounded and stripped of control
  * characters first, although it never holds tool output (CollectionError).
  */
